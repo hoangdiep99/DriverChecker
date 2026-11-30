@@ -241,7 +241,7 @@ namespace DriverChecker
     // ======== Cửa sổ chính của chương trình ========
     public class MainForm : Form
     {
-        public const string AppVersion = "3.5";
+        public const string AppVersion = "3.6";
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -580,6 +580,8 @@ namespace DriverChecker
             {
                 navButtons[i].BackColor = (i == currentPageIndex) ? SidebarActive : Color.Transparent;
                 navButtons[i].ForeColor = (i == currentPageIndex) ? (isDarkMode ? Color.FromArgb(96, 165, 250) : PrimaryColor) : TextPrimary;
+                navButtons[i].FlatAppearance.MouseOverBackColor = isDarkMode ? Color.FromArgb(30, 41, 59) : Color.FromArgb(226, 232, 240);
+                navButtons[i].FlatAppearance.MouseDownBackColor = isDarkMode ? Color.FromArgb(30, 58, 138) : Color.FromArgb(203, 213, 225);
             }
 
             if (deviceList.Count > 0) PopulateDriverList(txtSearchDrivers != null ? txtSearchDrivers.Text.Trim() : "");
@@ -618,13 +620,22 @@ namespace DriverChecker
                     c.BackColor = CardBg;
                     c.ForeColor = TextPrimary;
                 }
-                else if (c is TextBox || c is ComboBox)
+                else if (c is TextBox)
                 {
                     c.BackColor = isDarkMode ? Color.FromArgb(15, 23, 42) : Color.White;
                     c.ForeColor = TextPrimary;
                 }
+                else if (c is ComboBox)
+                {
+                    var cb = (ComboBox)c;
+                    cb.FlatStyle = FlatStyle.Flat;
+                    cb.BackColor = isDarkMode ? Color.FromArgb(30, 41, 59) : Color.White;
+                    cb.ForeColor = TextPrimary;
+                }
                 else if (c is Label)
                 {
+                    var lbl = (Label)c;
+                    lbl.UseMnemonic = false;
                     if (c == lblGpuBannerText)
                         c.ForeColor = isDarkMode ? Color.FromArgb(167, 243, 208) : Color.FromArgb(6, 95, 70);
                     else if (tagStr == "ACCENT_GREEN")
@@ -642,10 +653,30 @@ namespace DriverChecker
                 else if (c is Button)
                 {
                     var btn = (Button)c;
-                    if (btn.FlatAppearance.BorderSize > 0 && tagStr != "SOLID_BTN")
+                    btn.UseMnemonic = false;
+                    if (navButtons != null && Array.IndexOf(navButtons, btn) >= 0)
+                    {
+                        btn.FlatAppearance.MouseOverBackColor = isDarkMode ? Color.FromArgb(30, 41, 59) : Color.FromArgb(226, 232, 240);
+                        btn.FlatAppearance.MouseDownBackColor = isDarkMode ? Color.FromArgb(30, 58, 138) : Color.FromArgb(203, 213, 225);
+                    }
+                    else if (tagStr == "SOLID_BTN")
+                    {
+                        SetSolidButtonColor(btn, btn.BackColor, btn.ForeColor);
+                    }
+                    else if (btn.FlatAppearance.BorderSize > 0)
                     {
                         btn.BackColor = isDarkMode ? Color.FromArgb(30, 41, 59) : Color.White;
-                        if (btn.FlatAppearance.BorderColor != Color.FromArgb(234, 88, 12) && btn.FlatAppearance.BorderColor != PrimaryColor)
+                        btn.FlatAppearance.MouseOverBackColor = isDarkMode ? Color.FromArgb(51, 65, 85) : Color.FromArgb(241, 245, 249);
+                        btn.FlatAppearance.MouseDownBackColor = isDarkMode ? Color.FromArgb(71, 85, 105) : Color.FromArgb(226, 232, 240);
+                        if (btn.FlatAppearance.BorderColor == Color.FromArgb(234, 88, 12))
+                        {
+                            btn.ForeColor = isDarkMode ? Color.FromArgb(251, 146, 60) : Color.FromArgb(234, 88, 12);
+                        }
+                        else if (btn.FlatAppearance.BorderColor == PrimaryColor)
+                        {
+                            btn.ForeColor = isDarkMode ? Color.FromArgb(96, 165, 250) : PrimaryColor;
+                        }
+                        else
                         {
                             btn.FlatAppearance.BorderColor = CardBorder;
                             btn.ForeColor = TextPrimary;
@@ -963,15 +994,15 @@ namespace DriverChecker
             btnCopySpecs.Cursor = Cursors.Hand;
             btnCopySpecs.Click += CopySpecsToClipboard;
 
-            lblOsInfo = CreateSpecsLabel("Hệ điều hành:", "Đang nạp...", 18, 48);
-            lblCpuInfo = CreateSpecsLabel("Bộ vi xử lý:", "Đang nạp...", 18, 73);
-            lblGpuInfo = CreateSpecsLabel("Card màn hình:", "Đang nạp...", 18, 98);
-            lblInstallDate = CreateSpecsLabel("Ngày cài Windows:", "Đang nạp...", 18, 123);
+            lblOsInfo = CreateSpecsLabel("Hệ điều hành:", "Đang nạp...", 18, 48, 435);
+            lblCpuInfo = CreateSpecsLabel("Bộ vi xử lý:", "Đang nạp...", 18, 73, 435);
+            lblGpuInfo = CreateSpecsLabel("Card màn hình:", "Đang nạp...", 18, 98, 435);
+            lblInstallDate = CreateSpecsLabel("Ngày cài Windows:", "Đang nạp...", 18, 123, 435);
 
-            lblRamInfo = CreateSpecsLabel("Bộ nhớ RAM:", "Đang nạp...", 455, 48);
-            lblMainboardInfo = CreateSpecsLabel("Bo mạch / Model:", "Đang nạp...", 455, 73);
-            lblSerialInfo = CreateSpecsLabel("Serial / Service Tag:", "Đang đọc BIOS...", 455, 98);
-            lblUptime = CreateSpecsLabel("Thời gian mở máy:", "Đang nạp...", 455, 123);
+            lblRamInfo = CreateSpecsLabel("Bộ nhớ RAM:", "Đang nạp...", 462, 48, 275);
+            lblMainboardInfo = CreateSpecsLabel("Bo mạch / Model:", "Đang nạp...", 462, 73, 275);
+            lblSerialInfo = CreateSpecsLabel("Serial / Service Tag:", "Đang đọc BIOS...", 462, 98, 275);
+            lblUptime = CreateSpecsLabel("Thời gian mở máy:", "Đang nạp...", 462, 123, 275);
 
             btnChipsetDownload = CreateButton("Tải Chipset", PrimaryColor, true);
             btnChipsetDownload.Location = new Point(745, 48);
@@ -1056,10 +1087,10 @@ namespace DriverChecker
             lblHealthTitle.Location = new Point(18, 14);
             lblHealthTitle.AutoSize = true;
 
-            lblHealthActivation = CreateSpecsLabel("Bản quyền Windows:", "Đang kiểm tra...", 18, 50);
-            lblHealthSecureBoot = CreateSpecsLabel("Khởi động an toàn (Secure Boot):", "Đang kiểm tra...", 18, 80);
-            lblHealthDefender = CreateSpecsLabel("Bảo vệ thời gian thực (Antivirus):", "Đang kiểm tra...", 18, 110);
-            lblHealthRestore = CreateSpecsLabel("Điểm khôi phục (Restore Point):", "Đang kiểm tra...", 18, 140);
+            lblHealthActivation = CreateSpecsLabel("Bản quyền Windows:", "Đang kiểm tra...", 18, 50, 665);
+            lblHealthSecureBoot = CreateSpecsLabel("Khởi động an toàn (Secure Boot):", "Đang kiểm tra...", 18, 80, 665);
+            lblHealthDefender = CreateSpecsLabel("Bảo vệ thời gian thực (Antivirus):", "Đang kiểm tra...", 18, 110, 665);
+            lblHealthRestore = CreateSpecsLabel("Điểm khôi phục (Restore Point):", "Đang kiểm tra...", 18, 140, 665);
 
             Button btnCreateRpNow = CreateButton("+ Tạo điểm khôi phục ngay", PrimaryColor, true);
             btnCreateRpNow.Location = new Point(695, 134);
@@ -1360,7 +1391,7 @@ namespace DriverChecker
             lblTitle.UseMnemonic = false;
 
             Label lblSub = new Label();
-            lblSub.Text = "Nhận diện thiết bị qua HWID, phát hiện chấm than vàng / thiết bị bị tắt và nạp driver tự động.";
+            lblSub.Text = "Nhận diện mã HWID, phát hiện chấm than vàng / mã 22 và nạp tự động.";
             lblSub.Font = new Font("Segoe UI", 8.7f);
             lblSub.ForeColor = TextSecondary;
             lblSub.Location = new Point(15, 34);
@@ -1711,14 +1742,17 @@ namespace DriverChecker
             Color inactiveBg = isDarkMode ? Color.FromArgb(30, 41, 59) : Color.FromArgb(226, 232, 240);
             Color inactiveFg = isDarkMode ? Color.FromArgb(203, 213, 225) : Color.FromArgb(51, 65, 85);
 
-            btnPillAllHw.BackColor = (currentMissingFilterMode == "ALL") ? PrimaryColor : inactiveBg;
-            btnPillAllHw.ForeColor = (currentMissingFilterMode == "ALL") ? Color.White : inactiveFg;
+            SetSolidButtonColor(btnPillAllHw,
+                (currentMissingFilterMode == "ALL") ? PrimaryColor : inactiveBg,
+                (currentMissingFilterMode == "ALL") ? Color.White : inactiveFg);
 
-            btnPillMissingHw.BackColor = (currentMissingFilterMode == "MISSING") ? Color.FromArgb(220, 38, 38) : inactiveBg;
-            btnPillMissingHw.ForeColor = (currentMissingFilterMode == "MISSING") ? Color.White : inactiveFg;
+            SetSolidButtonColor(btnPillMissingHw,
+                (currentMissingFilterMode == "MISSING") ? Color.FromArgb(220, 38, 38) : inactiveBg,
+                (currentMissingFilterMode == "MISSING") ? Color.White : inactiveFg);
 
-            btnPillDisabledHw.BackColor = (currentMissingFilterMode == "DISABLED") ? Color.FromArgb(217, 119, 6) : inactiveBg;
-            btnPillDisabledHw.ForeColor = (currentMissingFilterMode == "DISABLED") ? Color.White : inactiveFg;
+            SetSolidButtonColor(btnPillDisabledHw,
+                (currentMissingFilterMode == "DISABLED") ? Color.FromArgb(217, 119, 6) : inactiveBg,
+                (currentMissingFilterMode == "DISABLED") ? Color.White : inactiveFg);
         }
 
         private async Task InstallDriverFromLocalSourceAsync()
@@ -1891,64 +1925,46 @@ namespace DriverChecker
             if (btnAutoInstallAll != null) btnAutoInstallAll.Enabled = false;
             prgMissing.Visible = true;
             prgMissing.Style = ProgressBarStyle.Marquee;
-            lblSelectedHwIdInfo.Text = "Đang kết nối máy chủ tải trọn bộ Driver Chipset chính hãng (Intel/AMD)...";
 
-            bool ok = await Task.Run(new Func<bool>(delegate()
+            bool isAmdPlatform = string.Equals(chipsetVendor, "AMD", StringComparison.OrdinalIgnoreCase) ||
+                                 (!string.IsNullOrEmpty(cpuName) && cpuName.IndexOf("AMD", StringComparison.OrdinalIgnoreCase) >= 0);
+
+            lblSelectedHwIdInfo.Text = isAmdPlatform
+                ? "Đang kết nối máy chủ tải trọn bộ Driver AMD Chipset (SMBus, GPIO, PSP)..."
+                : "Đang kết nối máy chủ tải trọn bộ Driver Intel Chipset & Serial IO...";
+
+            bool ok = false;
+            if (isAmdPlatform)
             {
-                try
+                var amdIds = new List<string>
                 {
-                    ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
+                    "PCI\\VEN_1022&DEV_790B",
+                    "ACPI\\AMDI0030",
+                    "PCI\\VEN_1022&DEV_1486",
+                    "PCI\\VEN_1022&DEV_1456"
+                };
 
-                    // Danh sách gói CAB chính thức từ Microsoft Update Catalog cho Intel Chipset & Intel Serial IO (Alder Lake / Raptor Lake / 600 & 700 Series)
-                    string[] intelCabs = new string[]
+                foreach (var d in missingDeviceList)
+                {
+                    if (d != null && d.ErrorCode != 0 && d.ErrorCode != 22 && !string.IsNullOrEmpty(d.CleanHwId))
                     {
-                        // 1. Intel Chipset INF (SMBus 7A23, SPI Flash 7A24, System devices)
-                        "https://catalog.s.download.windowsupdate.com/c/msdownload/update/driver/drvs/2025/12/cb1fd646-a149-416c-8ffb-9c16d925277e_aeb2b7d134eaab0522ddd37d9b013612c02716bb.cab",
-                        // 2. Intel Serial IO Controller (I2C 7A4C-7A4F, 7A7C-7A7D, GPIO INTC1085)
-                        "https://catalog.s.download.windowsupdate.com/d/msdownload/update/driver/drvs/2025/11/fc633db2-319c-4acb-815c-877902b824ff_8e228ba0068deff3460565a3294e27cdd428ac5c.cab",
-                        // 3. Intel Serial IO GPIO Host Controller (INTC1070)
-                        "https://catalog.s.download.windowsupdate.com/d/msdownload/update/driver/drvs/2026/03/bc497a84-42ce-4f10-aa2d-ae2f1b482c72_6b8d265ddb536d9de61bb44c7f8b9e482a5f6b2a.cab"
-                    };
-
-                    string tempDir = Path.Combine(Path.GetTempPath(), "DriverChecker_Chipset");
-                    if (Directory.Exists(tempDir))
-                    {
-                        try { Directory.Delete(tempDir, true); } catch { }
-                    }
-                    Directory.CreateDirectory(tempDir);
-
-                    int successCount = 0;
-                    for (int i = 0; i < intelCabs.Length; i++)
-                    {
-                        try
+                        if (d.CleanHwId.IndexOf("VEN_1022", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            d.CleanHwId.IndexOf("AMDI", StringComparison.OrdinalIgnoreCase) >= 0)
                         {
-                            string cabPath = Path.Combine(tempDir, string.Format("chipset_{0}.cab", i));
-                            string extPath = Path.Combine(tempDir, string.Format("ext_{0}", i));
-                            Directory.CreateDirectory(extPath);
-
-                            using (var wc = new WebClient())
-                            {
-                                wc.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
-                                wc.DownloadFile(intelCabs[i], cabPath);
-                            }
-
-                            var psiExp = new ProcessStartInfo("expand.exe", string.Format("-F:* \"{0}\" \"{1}\"", cabPath, extPath));
-                            psiExp.UseShellExecute = false;
-                            psiExp.CreateNoWindow = true;
-                            var pExp = Process.Start(psiExp);
-                            pExp.WaitForExit();
-
-                            var psiPnp = new ProcessStartInfo("pnputil.exe", string.Format("/add-driver \"{0}\\*.inf\" /subdirs /install", extPath));
-                            psiPnp.UseShellExecute = false;
-                            psiPnp.CreateNoWindow = true;
-                            var pPnp = Process.Start(psiPnp);
-                            pPnp.WaitForExit();
-
-                            if (pPnp.ExitCode == 0 || pPnp.ExitCode == 3010) successCount++;
+                            if (!amdIds.Contains(d.CleanHwId)) amdIds.Insert(0, d.CleanHwId);
                         }
-                        catch { }
                     }
+                }
 
+                int amdSuccess = 0;
+                foreach (string hwid in amdIds)
+                {
+                    bool installed = await InstallDriverFromCatalogCoreAsync(hwid);
+                    if (installed) amdSuccess++;
+                }
+
+                await Task.Run(new Action(delegate()
+                {
                     try
                     {
                         var psi = new ProcessStartInfo("pnputil.exe", "/scan-devices");
@@ -1958,16 +1974,88 @@ namespace DriverChecker
                         p.WaitForExit();
                     }
                     catch { }
+                }));
 
-                    try { Directory.Delete(tempDir, true); } catch { }
-                    return successCount > 0;
-                }
-                catch (Exception ex)
+                ok = (amdSuccess > 0);
+            }
+            else
+            {
+                ok = await Task.Run(new Func<bool>(delegate()
                 {
-                    Logger.Log("Lỗi nạp gói Chipset: " + ex.Message);
-                    return false;
-                }
-            }));
+                    try
+                    {
+                        ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
+
+                        // Danh sách gói CAB chính thức từ Microsoft Update Catalog cho Intel Chipset & Intel Serial IO (Alder Lake / Raptor Lake / 600 & 700 Series)
+                        string[] intelCabs = new string[]
+                        {
+                            // 1. Intel Chipset INF (SMBus 7A23, SPI Flash 7A24, System devices)
+                            "https://catalog.s.download.windowsupdate.com/c/msdownload/update/driver/drvs/2025/12/cb1fd646-a149-416c-8ffb-9c16d925277e_aeb2b7d134eaab0522ddd37d9b013612c02716bb.cab",
+                            // 2. Intel Serial IO Controller (I2C 7A4C-7A4F, 7A7C-7A7D, GPIO INTC1085)
+                            "https://catalog.s.download.windowsupdate.com/d/msdownload/update/driver/drvs/2025/11/fc633db2-319c-4acb-815c-877902b824ff_8e228ba0068deff3460565a3294e27cdd428ac5c.cab",
+                            // 3. Intel Serial IO GPIO Host Controller (INTC1070)
+                            "https://catalog.s.download.windowsupdate.com/d/msdownload/update/driver/drvs/2026/03/bc497a84-42ce-4f10-aa2d-ae2f1b482c72_6b8d265ddb536d9de61bb44c7f8b9e482a5f6b2a.cab"
+                        };
+
+                        string tempDir = Path.Combine(Path.GetTempPath(), "DriverChecker_Chipset");
+                        if (Directory.Exists(tempDir))
+                        {
+                            try { Directory.Delete(tempDir, true); } catch { }
+                        }
+                        Directory.CreateDirectory(tempDir);
+
+                        int successCount = 0;
+                        for (int i = 0; i < intelCabs.Length; i++)
+                        {
+                            try
+                            {
+                                string cabPath = Path.Combine(tempDir, string.Format("chipset_{0}.cab", i));
+                                string extPath = Path.Combine(tempDir, string.Format("ext_{0}", i));
+                                Directory.CreateDirectory(extPath);
+
+                                using (var wc = new WebClient())
+                                {
+                                    wc.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+                                    wc.DownloadFile(intelCabs[i], cabPath);
+                                }
+
+                                var psiExp = new ProcessStartInfo("expand.exe", string.Format("-F:* \"{0}\" \"{1}\"", cabPath, extPath));
+                                psiExp.UseShellExecute = false;
+                                psiExp.CreateNoWindow = true;
+                                var pExp = Process.Start(psiExp);
+                                pExp.WaitForExit();
+
+                                var psiPnp = new ProcessStartInfo("pnputil.exe", string.Format("/add-driver \"{0}\\*.inf\" /subdirs /install", extPath));
+                                psiPnp.UseShellExecute = false;
+                                psiPnp.CreateNoWindow = true;
+                                var pPnp = Process.Start(psiPnp);
+                                pPnp.WaitForExit();
+
+                                if (pPnp.ExitCode == 0 || pPnp.ExitCode == 3010) successCount++;
+                            }
+                            catch { }
+                        }
+
+                        try
+                        {
+                            var psi = new ProcessStartInfo("pnputil.exe", "/scan-devices");
+                            psi.CreateNoWindow = true;
+                            psi.UseShellExecute = false;
+                            var p = Process.Start(psi);
+                            p.WaitForExit();
+                        }
+                        catch { }
+
+                        try { Directory.Delete(tempDir, true); } catch { }
+                        return successCount > 0;
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Log("Lỗi nạp gói Chipset: " + ex.Message);
+                        return false;
+                    }
+                }));
+            }
 
             prgMissing.Visible = false;
             if (btnChipsetDriver != null) btnChipsetDriver.Enabled = true;
@@ -1976,13 +2064,13 @@ namespace DriverChecker
             if (ok)
             {
                 lblSelectedHwIdInfo.Text = "Đã nạp thành công bộ Driver Chipset chính hãng vào hệ thống!";
-                MessageBox.Show("Đã tự động tải và nạp thành công bộ Driver Chipset & Serial IO chính hãng!\nCác thiết bị bo mạch chủ đã được nạp driver và kích hoạt trong Device Manager.",
+                MessageBox.Show("Đã tự động tải và nạp thành công bộ Driver Chipset chính hãng!\nCác thiết bị bo mạch chủ đã được nạp driver và kích hoạt trong Device Manager.",
                     "Thành công", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 await ScanMissingDevicesAsync(false);
             }
             else
             {
-                MessageBox.Show("Có lỗi khi tự động nạp gói Chipset. Vui lòng kiểm tra lại kết nối mạng.", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("Có lỗi khi tự động nạp gói Chipset hoặc hệ thống đã có sẵn bản mới nhất. Vui lòng kiểm tra kết nối mạng.", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             return ok;
         }
@@ -2175,7 +2263,7 @@ namespace DriverChecker
                         dialogHtml = wc.UploadString(dialogUrl, "POST", postBody);
                     }
 
-                    var cabMatches = System.Text.RegularExpressions.Regex.Matches(dialogHtml, @"https?://[^\s""'<>]+\.(cab|exe)");
+                    var cabMatches = System.Text.RegularExpressions.Regex.Matches(dialogHtml, @"https?://[^\s""'<>]+\.cab\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                     if (cabMatches.Count == 0) return false;
 
                     string cabUrl = cabMatches[0].Value;
@@ -2257,8 +2345,25 @@ namespace DriverChecker
             }
             else
             {
-                MessageBox.Show("Không thể tự động nạp gói .CAB cho thiết bị này từ Catalog.\nBạn có thể thử bấm \"Cài Gói Chipset Hãng\" hoặc mở xem trên web.",
-                    "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                if (item.ErrorCode == 0 && !IsDeviceMissingOrProblem(item))
+                {
+                    lblSelectedHwIdInfo.Text = string.Format("Thiết bị \"{0}\" đã nhận đủ Driver chuẩn và đang hoạt động tốt.", item.Name);
+                    MessageBox.Show(
+                        string.Format("Thiết bị \"{0}\" hiện đang HOẠT ĐỘNG BÌNH THƯỜNG (đã nhận đủ Driver chuẩn của Windows) và không yêu cầu nạp thêm gói .CAB rời từ Microsoft Catalog.", item.Name),
+                        "Thiết bị đã đủ Driver", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                else if (hwId.StartsWith("BTHENUM\\{", StringComparison.OrdinalIgnoreCase))
+                {
+                    lblSelectedHwIdInfo.Text = "Thiết bị Bluetooth phụ trợ từ điện thoại (dùng Bluetooth Stack tích hợp của Windows).";
+                    MessageBox.Show(
+                        string.Format("Thiết bị \"{0}\" là dịch vụ Bluetooth phụ trợ từ điện thoại/tai nghe (sử dụng Bluetooth Stack tích hợp của Windows), không có gói .CAB rời trên Microsoft Catalog.", item.Name),
+                        "Thông tin thiết bị Bluetooth", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                else
+                {
+                    MessageBox.Show("Không tìm thấy gói .CAB trực tiếp trên Microsoft Catalog cho mã phần cứng này.\nBạn có thể bấm \"⚡ Cài Chipset\", \"Nạp từ File / Folder\" hoặc \"Mở Web Catalog\" để tải từ hãng.",
+                        "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
             }
         }
 
@@ -2609,8 +2714,18 @@ namespace DriverChecker
         {
             if (d == null) return false;
             if (d.ErrorCode != 0 && d.ErrorCode != 22) return true;
+            if (d.ErrorCode == 22) return false;
+
+            string devId = (d.DeviceID ?? "").ToUpper();
+            if (devId.StartsWith("HTREE\\") || devId.StartsWith("ROOT\\") || devId.StartsWith("SWD\\") || devId.StartsWith("PRINTENUM\\"))
+                return false;
+
+            bool isHardwareBus = devId.StartsWith("PCI\\") || devId.StartsWith("USB\\") || devId.StartsWith("ACPI\\") || devId.StartsWith("HDAUDIO\\");
+            if (!isHardwareBus) return false;
+
             string n = (d.Name ?? "").ToLower();
-            return n.Contains("unknown") || n.Contains("không xác định") || n.StartsWith("pci device") || n.StartsWith("sm bus");
+            return n == "pci device" || n == "unknown device" || n == "thiết bị không xác định" ||
+                   n.StartsWith("base system device") || n.StartsWith("pci simple communications");
         }
 
         private async Task ScanMissingDevicesAsync(bool forceShowAll)
@@ -2637,9 +2752,16 @@ namespace DriverChecker
                             {
                                 string name = (obj["Name"] ?? "").ToString().Trim();
                                 string devId = (obj["DeviceID"] ?? "").ToString().Trim();
+                                uint errCode = (obj["ConfigManagerErrorCode"] != null) ? Convert.ToUInt32(obj["ConfigManagerErrorCode"]) : 0;
+
+                                // Bỏ qua node gốc ảo HTREE\ROOT\0 của Windows và các node rỗng không có lỗi
+                                if (string.IsNullOrEmpty(devId) || devId.StartsWith("HTREE\\", StringComparison.OrdinalIgnoreCase))
+                                    continue;
+                                if (string.IsNullOrEmpty(name) && errCode == 0)
+                                    continue;
+
                                 string[] hwIds = obj["HardwareID"] as string[];
                                 string rawHwId = (hwIds != null && hwIds.Length > 0) ? hwIds[0] : devId;
-                                uint errCode = (obj["ConfigManagerErrorCode"] != null) ? Convert.ToUInt32(obj["ConfigManagerErrorCode"]) : 0;
 
                                 var item = CreateMissingDeviceFromId(name, rawHwId, errCode);
                                 item.DeviceID = devId;
@@ -2673,10 +2795,15 @@ namespace DriverChecker
                 if (forceShowAll) currentMissingFilterMode = "ALL";
                 else if (missCnt > 0) currentMissingFilterMode = "MISSING";
                 else if (disCnt > 0 && currentMissingFilterMode == "DISABLED") currentMissingFilterMode = "DISABLED";
-                else if (missCnt == 0 && currentMissingFilterMode == "MISSING") currentMissingFilterMode = "MISSING";
+                else currentMissingFilterMode = "ALL";
 
                 UpdateMissingFilterPillStyles();
                 RenderMissingDevices();
+
+                if (missCnt == 0 && currentMissingFilterMode == "ALL")
+                {
+                    lblSelectedHwIdInfo.Text = string.Format("Hệ thống đã nhận đủ 100% Driver (0 thiết bị lỗi). Đang hiển thị toàn bộ {0} phần cứng.", totalCnt);
+                }
 
                 if (btnScanMissing != null) btnScanMissing.Enabled = true;
             });
@@ -2784,7 +2911,14 @@ namespace DriverChecker
                 lvMissingDevices.Items.Add(lvi);
             }
 
-            lblSelectedHwIdInfo.Text = string.Format("Đang hiển thị {0} thiết bị. Tích chọn các thiết bị cần nạp rồi bấm \"⚡ Nạp Driver đã chọn\".", filtered.Count);
+            if (filtered.Count == 0 && currentMissingFilterMode == "MISSING")
+            {
+                lblSelectedHwIdInfo.Text = "Tuyệt vời! Máy tính đã nhận đủ 100% Driver (Không có thiết bị nào bị thiếu hoặc chấm than vàng).";
+            }
+            else
+            {
+                lblSelectedHwIdInfo.Text = string.Format("Đang hiển thị {0} thiết bị. Tích chọn các thiết bị cần nạp rồi bấm \"⚡ Nạp Driver đã chọn\".", filtered.Count);
+            }
             lvMissingDevices.EndUpdate();
         }
 
@@ -4314,17 +4448,21 @@ namespace DriverChecker
             Color inactiveBg = isDarkMode ? Color.FromArgb(30, 41, 59) : Color.FromArgb(226, 232, 240);
             Color inactiveFg = isDarkMode ? Color.FromArgb(203, 213, 225) : Color.FromArgb(51, 65, 85);
 
-            btnStorePillAll.BackColor = (currentStoreFilterMode == "ALL") ? PrimaryColor : inactiveBg;
-            btnStorePillAll.ForeColor = (currentStoreFilterMode == "ALL") ? Color.White : inactiveFg;
+            SetSolidButtonColor(btnStorePillAll,
+                (currentStoreFilterMode == "ALL") ? PrimaryColor : inactiveBg,
+                (currentStoreFilterMode == "ALL") ? Color.White : inactiveFg);
 
-            btnStorePillInUse.BackColor = (currentStoreFilterMode == "INUSE") ? Color.FromArgb(22, 163, 74) : inactiveBg;
-            btnStorePillInUse.ForeColor = (currentStoreFilterMode == "INUSE") ? Color.White : inactiveFg;
+            SetSolidButtonColor(btnStorePillInUse,
+                (currentStoreFilterMode == "INUSE") ? Color.FromArgb(22, 163, 74) : inactiveBg,
+                (currentStoreFilterMode == "INUSE") ? Color.White : inactiveFg);
 
-            btnStorePillOld.BackColor = (currentStoreFilterMode == "OLD") ? Color.FromArgb(217, 119, 6) : inactiveBg;
-            btnStorePillOld.ForeColor = (currentStoreFilterMode == "OLD") ? Color.White : inactiveFg;
+            SetSolidButtonColor(btnStorePillOld,
+                (currentStoreFilterMode == "OLD") ? Color.FromArgb(217, 119, 6) : inactiveBg,
+                (currentStoreFilterMode == "OLD") ? Color.White : inactiveFg);
 
-            btnStorePillUnused.BackColor = (currentStoreFilterMode == "UNUSED") ? Color.FromArgb(100, 116, 139) : inactiveBg;
-            btnStorePillUnused.ForeColor = (currentStoreFilterMode == "UNUSED") ? Color.White : inactiveFg;
+            SetSolidButtonColor(btnStorePillUnused,
+                (currentStoreFilterMode == "UNUSED") ? Color.FromArgb(100, 116, 139) : inactiveBg,
+                (currentStoreFilterMode == "UNUSED") ? Color.White : inactiveFg);
         }
 
         private void PopulateBackupDriverList(string filter)
@@ -5724,26 +5862,52 @@ namespace DriverChecker
 
         private Label CreateSpecsLabel(string title, string value, int x, int y)
         {
+            return CreateSpecsLabel(title, value, x, y, 435);
+        }
+
+        private Label CreateSpecsLabel(string title, string value, int x, int y, int width)
+        {
             var lbl = new Label();
             lbl.Text = string.Format("{0,-18} {1}", title, value);
             lbl.Location = new Point(x, y);
-            lbl.AutoSize = true;
+            lbl.AutoSize = false;
+            lbl.Size = new Size(width, 22);
+            lbl.AutoEllipsis = true;
+            lbl.UseMnemonic = false;
             lbl.Font = new Font("Segoe UI", 9.5f);
             lbl.ForeColor = TextSecondary;
             return lbl;
+        }
+
+        private static Color AdjustColorBrightness(Color c, int delta)
+        {
+            int r = Math.Max(0, Math.Min(255, c.R + delta));
+            int g = Math.Max(0, Math.Min(255, c.G + delta));
+            int b = Math.Max(0, Math.Min(255, c.B + delta));
+            return Color.FromArgb(r, g, b);
+        }
+
+        private static void SetSolidButtonColor(Button btn, Color bg, Color fg)
+        {
+            if (btn == null) return;
+            btn.BackColor = bg;
+            btn.ForeColor = fg;
+            bool isLightBg = (bg.R * 299 + bg.G * 587 + bg.B * 114) / 1000 > 180;
+            btn.FlatAppearance.MouseOverBackColor = AdjustColorBrightness(bg, isLightBg ? -16 : 24);
+            btn.FlatAppearance.MouseDownBackColor = AdjustColorBrightness(bg, isLightBg ? -30 : -18);
         }
 
         private Button CreateButton(string text, Color bg, bool bold)
         {
             var btn = new Button();
             btn.Text = text;
-            btn.BackColor = bg;
-            btn.ForeColor = Color.White;
             btn.FlatStyle = FlatStyle.Flat;
             btn.Cursor = Cursors.Hand;
             btn.Font = new Font("Segoe UI", 9.2f, bold ? FontStyle.Bold : FontStyle.Regular);
             btn.FlatAppearance.BorderSize = 0;
+            btn.UseMnemonic = false;
             btn.Tag = "SOLID_BTN";
+            SetSolidButtonColor(btn, bg, Color.White);
             return btn;
         }
 
