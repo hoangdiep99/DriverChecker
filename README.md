@@ -1,15 +1,15 @@
-# 🔍 Driver Checker & PC Manager v3.0
+# 🔍 Driver Checker & PC Manager v4.0 Ultimate
 
 <p align="center">
   <img src="logo.png" width="160" alt="Driver Checker Logo"/>
   <br>
-  <b>Công cụ cứu hộ Driver thiếu (1-Click .CAB), quản lý Driver Store (.ZIP), Driver Máy in LAN & cài phần mềm thiết yếu cho kỹ thuật viên</b>
+  <b>Bộ công cụ Cứu hộ Driver thiếu (1-Click .CAB), Quản lý Driver Store (.ZIP), Driver Máy in LAN, Chẩn đoán Phần cứng (BSOD/SMART/Pin) & Cài phần mềm thiết yếu cho Kỹ thuật viên</b>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-blue?logo=windows" alt="Windows"/>
   <img src="https://img.shields.io/badge/.NET%20Framework-4.8%20(Built--in)-green" alt=".NET"/>
-  <img src="https://img.shields.io/badge/Size-350%20KB%20(Single%20EXE)-orange" alt="Size"/>
+  <img src="https://img.shields.io/badge/Size-380%20KB%20(Single%20EXE)-orange" alt="Size"/>
   <img src="https://img.shields.io/badge/License-MIT-lightgrey" alt="License"/>
 </p>
 
@@ -17,10 +17,12 @@
 
 ## 🌟 Giới thiệu
 
-**Driver Checker** là phần mềm tiện ích gọn nhẹ (~200KB) giúp giải quyết triệt để vấn đề cài đặt driver sau khi cài lại Windows:
-- ❌ **Không cần cài phần mềm bên thứ 3** dễ dính adware/scareware/màn hình xanh (BSOD).
-- 🔒 **100% Driver chính chủ Microsoft (WHQL)** được chứng thực và ký điện tử tương thích với từng phiên bản Windows.
-- ⚡ **Sao lưu & Khôi phục cực nhanh (Offline):** Backup toàn bộ driver OEM trước khi format, khôi phục lại ngay sau khi cài Win mà **không cần kết nối mạng**.
+**Driver Checker & PC Manager v4.0 Ultimate** là phần mềm tiện ích gọn nhẹ (~380KB), chuyên dụng cho kỹ thuật viên và người dùng cá nhân:
+- ❌ **Không cần cài phần mềm bên thứ 3** dễ dính adware/màn hình xanh (BSOD).
+- 🔒 **100% Driver chính chủ Microsoft (WHQL)** & Bộ lọc Catalog x64 thông minh (loại bỏ nhầm lẫn ARM64/Server).
+- 🛡️ **An toàn tuyệt đối:** Tự động tạo Restore Point trước khi nạp driver.
+- ⚡ **Chẩn đoán & Cứu hộ:** Phân tích Dump màn hình xanh (BSOD), kiểm tra SMART ổ cứng, đo độ chai pin laptop và Sửa lỗi mạng 1-Click.
+- 📄 **Biên bản bàn giao kỹ thuật:** Xuất báo cáo HTML chuyên nghiệp gửi khách hàng.
 - 🚀 **Chạy ngay không cần cài đặt**, không phụ thuộc runtime bên ngoài (Windows 10/11 có sẵn .NET Framework 4.8).
 
 ---

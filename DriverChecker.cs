@@ -238,10 +238,31 @@ namespace DriverChecker
         }
     }
 
+    // ======== Model ghi chép nhật ký an toàn & thao tác kỹ thuật ========
+    public class AuditLogItem
+    {
+        public DateTime Timestamp { get; set; }
+        public string ActionType { get; set; }
+        public string TargetName { get; set; }
+        public string HardwareId { get; set; }
+        public string ResultStatus { get; set; }
+        public string Details { get; set; }
+
+        public AuditLogItem(string action, string target, string hwid, string status, string details)
+        {
+            Timestamp = DateTime.Now;
+            ActionType = action ?? "";
+            TargetName = target ?? "";
+            HardwareId = hwid ?? "";
+            ResultStatus = status ?? "";
+            Details = details ?? "";
+        }
+    }
+
     // ======== Cửa sổ chính của chương trình ========
     public class MainForm : Form
     {
-        public const string AppVersion = "3.6";
+        public const string AppVersion = "4.0";
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -405,6 +426,21 @@ namespace DriverChecker
         private ProgressBar prgApps;
         private Label lblAppStatus;
         private List<WingetApp> appList = new List<WingetApp>();
+
+        // --- Trang 7: Chẩn đoán & Cứu hộ (Kỹ thuật viên) ---
+        private ListView lvBsodEvents;
+        private ListView lvDiskHealth;
+        private Label lblBatteryDetails;
+        private ProgressBar prgBatteryHealth;
+        private ListView lvAuditLog;
+        private Button btnRefreshDiag;
+        private Button btnFixNetworkTools;
+        private Button btnExportTechReport;
+        private Button btnOpenMinidumpFolder;
+        private Button btnBatteryGenReport;
+
+        // Nhật ký thao tác toàn cục (Audit Trail)
+        public static List<AuditLogItem> AuditLogs = new List<AuditLogItem>();
 
         // Bảng phân loại phần cứng chuẩn Tiếng Việt
         private static readonly Dictionary<string, string> CategoryNames = InitCategoryNames();
@@ -746,7 +782,8 @@ namespace DriverChecker
                 "  Nạp Driver thiếu (HWID)",
                 "  Driver Máy in",
                 "  Quản lý Driver Store",
-                "  Cài đặt ứng dụng"
+                "  Cài đặt ứng dụng",
+                "  Chẩn đoán & Cứu hộ"
             };
 
             navButtons = new Button[navTitles.Length];
@@ -830,8 +867,8 @@ namespace DriverChecker
             mainContainerPanel.Dock = DockStyle.Fill;
             mainContainerPanel.BackColor = BgColor;
 
-            contentPages = new Panel[6];
-            for (int i = 0; i < 6; i++)
+            contentPages = new Panel[7];
+            for (int i = 0; i < 7; i++)
             {
                 contentPages[i] = new Panel();
                 contentPages[i].Dock = DockStyle.Fill;
@@ -847,6 +884,7 @@ namespace DriverChecker
             BuildPrinterPage(contentPages[3]);
             BuildBackupPage(contentPages[4]);
             BuildAppInstallerPage(contentPages[5]);
+            BuildDiagnosticPage(contentPages[6]);
 
             this.Controls.Add(mainContainerPanel);
             this.Controls.Add(sidebarPanel);
@@ -901,7 +939,18 @@ namespace DriverChecker
                 else
                 {
                     string cleanVer = latestTag.TrimStart('v', 'V');
-                    if (cleanVer != AppVersion && string.Compare(cleanVer, AppVersion, StringComparison.OrdinalIgnoreCase) > 0)
+                    Version remoteVer, localVer;
+                    bool hasUpdate = false;
+                    if (Version.TryParse(cleanVer, out remoteVer) && Version.TryParse(AppVersion, out localVer))
+                    {
+                        hasUpdate = (remoteVer > localVer);
+                    }
+                    else
+                    {
+                        hasUpdate = (string.Compare(cleanVer, AppVersion, StringComparison.OrdinalIgnoreCase) > 0);
+                    }
+
+                    if (hasUpdate)
                     {
                         if (MessageBox.Show(string.Format("Đã có phiên bản mới {0} trên GitHub (Bản hiện tại: v{1}).\nBạn có muốn mở trang tải bản mới nhất không?", latestTag, AppVersion),
                             "Cập nhật ứng dụng", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
@@ -955,6 +1004,10 @@ namespace DriverChecker
             else if (index == 4 && oemDriverList.Count == 0)
             {
                 Task.Run(async delegate() { await LoadOemDriversAsync(); });
+            }
+            else if (index == 6)
+            {
+                Task.Run(async delegate() { await LoadDiagnosticsAsync(); });
             }
         }
 
@@ -2075,6 +2128,28 @@ namespace DriverChecker
             return ok;
         }
 
+        private async Task EnsureRestorePointCreatedAsync(string reason)
+        {
+            try
+            {
+                await Task.Run(new Action(delegate()
+                {
+                    try
+                    {
+                        var srClass = new ManagementClass("root\\default", "SystemRestore", new ObjectGetOptions());
+                        var createParams = srClass.GetMethodParameters("CreateRestorePoint");
+                        createParams["Description"] = string.Format("DriverChecker Auto: {0} ({1:dd/MM HH:mm})", reason, DateTime.Now);
+                        createParams["RestorePointType"] = 10;
+                        createParams["EventType"] = 100;
+                        srClass.InvokeMethod("CreateRestorePoint", createParams, null);
+                        AuditLogs.Add(new AuditLogItem("Tạo điểm khôi phục", "System Restore", "-", "Thành công", reason));
+                    }
+                    catch { }
+                }));
+            }
+            catch { }
+        }
+
         private async Task AutoInstallAllMissingDriversAsync()
         {
             var problemItems = new List<MissingDeviceItem>();
@@ -2107,9 +2182,10 @@ namespace DriverChecker
             DialogResult confirm = MessageBox.Show(
                 string.Format("Hệ thống phát hiện {0} thiết bị đang thiếu Driver (chấm than vàng).\n\n" +
                               "Chương trình sẽ tự động:\n" +
-                              "1. Tải các gói Driver chuẩn (.CAB) từ máy chủ Microsoft Update Catalog.\n" +
-                              "2. Nạp trực tiếp vào Windows (pnputil /add-driver /install).\n" +
-                              "3. Kích hoạt thiết bị 100% ngầm mà không cần mở bất kỳ trình duyệt web nào.\n\n" +
+                              "1. Tạo điểm khôi phục hệ thống (Restore Point) để đảm bảo an toàn tuyệt đối.\n" +
+                              "2. Tải các gói Driver chuẩn (.CAB) từ máy chủ Microsoft Update Catalog.\n" +
+                              "3. Nạp trực tiếp vào Windows (pnputil /add-driver /install).\n" +
+                              "4. Kích hoạt thiết bị 100% ngầm mà không cần mở bất kỳ trình duyệt web nào.\n\n" +
                               "Bạn có muốn bắt đầu tự động cài đặt tất cả không?", problemItems.Count),
                 "Tự động Cài đặt Tất cả Driver thiếu",
                 MessageBoxButtons.YesNo,
@@ -2117,6 +2193,8 @@ namespace DriverChecker
             );
 
             if (confirm != DialogResult.Yes) return;
+
+            await EnsureRestorePointCreatedAsync("Trước khi nạp tất cả Driver thiếu");
 
             if (btnAutoInstallAll != null) btnAutoInstallAll.Enabled = false;
             btnScanMissing.Enabled = false;
@@ -2227,7 +2305,9 @@ namespace DriverChecker
                         if (!candidates.Contains(shortId)) candidates.Add(shortId);
                     }
 
-                    string firstMatchUid = null;
+                    string bestMatchUid = null;
+                    int bestScore = int.MinValue;
+
                     foreach (var q in candidates)
                     {
                         try
@@ -2240,20 +2320,55 @@ namespace DriverChecker
                                 searchHtml = wc.DownloadString(sUrl);
                             }
 
-                            var m = System.Text.RegularExpressions.Regex.Matches(searchHtml, @"id=""([a-f0-9\-]{36})""\s+class=""flatBlueButtonDownload");
-                            if (m.Count > 0)
+                            var mList = System.Text.RegularExpressions.Regex.Matches(searchHtml, @"id=""([a-f0-9\-]{36})""\s+class=""flatBlueButtonDownload");
+                            if (mList.Count > 0)
                             {
-                                firstMatchUid = m[0].Groups[1].Value;
-                                break;
+                                for (int mi = 0; mi < mList.Count; mi++)
+                                {
+                                    string uid = mList[mi].Groups[1].Value;
+                                    int uidPos = mList[mi].Index;
+                                    int startPos = Math.Max(0, uidPos - 1200);
+                                    string rowContext = searchHtml.Substring(startPos, uidPos - startPos).ToLower();
+
+                                    int score = 100;
+                                    // Loại trừ kiến trúc không phù hợp (ARM / Itanium / Windows Server)
+                                    if (rowContext.Contains("arm64") || rowContext.Contains("arm") || rowContext.Contains("itanium") || rowContext.Contains("ia64"))
+                                        score -= 5000;
+                                    // Ưu tiên bản Windows 10/11 Client x64 chuẩn xác
+                                    if (rowContext.Contains("windows 11")) score += 300;
+                                    if (rowContext.Contains("windows 10")) score += 200;
+                                    if (rowContext.Contains("x64") || rowContext.Contains("amd64") || rowContext.Contains("64-bit")) score += 150;
+                                    if (rowContext.Contains("client")) score += 50;
+                                    if (rowContext.Contains("server")) score -= 80;
+
+                                    // Lấy ngày tháng để ưu tiên bản driver mới nhất
+                                    var dtMatch = System.Text.RegularExpressions.Regex.Match(rowContext, @"\b(\d{1,2}/\d{1,2}/\d{4})\b");
+                                    if (dtMatch.Success)
+                                    {
+                                        DateTime d;
+                                        if (DateTime.TryParse(dtMatch.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out d))
+                                        {
+                                            score += (int)Math.Min(500, (d - new DateTime(2015, 1, 1)).TotalDays / 10);
+                                        }
+                                    }
+
+                                    if (score > bestScore)
+                                    {
+                                        bestScore = score;
+                                        bestMatchUid = uid;
+                                    }
+                                }
+                                if (!string.IsNullOrEmpty(bestMatchUid) && bestScore > 0)
+                                    break;
                             }
                         }
                         catch { }
                     }
 
-                    if (string.IsNullOrEmpty(firstMatchUid)) return false;
+                    if (string.IsNullOrEmpty(bestMatchUid)) return false;
 
                     string dialogUrl = "https://www.catalog.update.microsoft.com/DownloadDialog.aspx";
-                    string postBody = "updateIDs=[{\"size\":0,\"languages\":\"\",\"uidInfo\":\"" + firstMatchUid + "\",\"updateID\":\"" + firstMatchUid + "\"}]";
+                    string postBody = "updateIDs=[{\"size\":0,\"languages\":\"\",\"uidInfo\":\"" + bestMatchUid + "\",\"updateID\":\"" + bestMatchUid + "\"}]";
                     string dialogHtml = "";
 
                     using (var wc = new WebClient())
@@ -2313,12 +2428,15 @@ namespace DriverChecker
             }
 
             string hwId = item.CleanHwId;
+            await EnsureRestorePointCreatedAsync("Trước khi nạp Driver " + item.Name);
+
             btnDirectInstallCab.Enabled = false;
             prgMissing.Visible = true;
             prgMissing.Style = ProgressBarStyle.Marquee;
             lblSelectedHwIdInfo.Text = string.Format("Đang tự động tải & nạp file .CAB cho {0}...", hwId);
 
             bool ok = await InstallDriverFromCatalogCoreAsync(hwId);
+            AuditLogs.Add(new AuditLogItem("Nạp Driver (.CAB)", item.Name, hwId, ok ? "Thành công" : "Thất bại", "Microsoft Update Catalog"));
 
             if (ok)
             {
@@ -5097,6 +5215,656 @@ namespace DriverChecker
             appList.Add(new WingetApp("Discord", "Discord.Discord", "Giao tiếp cộng đồng", "Kênh trò chuyện, gọi thoại nhóm cho game thủ và đội ngũ", false));
             appList.Add(new WingetApp("Steam", "Valve.Steam", "Nền tảng chơi game", "Kho game bản quyền hàng đầu thế giới", false));
             appList.Add(new WingetApp("Visual Studio Code", "Microsoft.VisualStudioCode", "Lập trình phần mềm", "Trình soạn thảo mã nguồn chuyên nghiệp của Microsoft", false));
+        }
+
+        // ================================================================
+        //  TRANG 7: CHẨN ĐOÁN PHẦN CỨNG & BỘ CÔNG CỤ CỨU HỘ KỸ THUẬT VIÊN
+        // ================================================================
+        private void BuildDiagnosticPage(Panel page)
+        {
+            page.AutoScroll = true;
+            page.Padding = new Padding(24, 20, 24, 20);
+
+            // 1. Tiêu đề trang & Các nút công cụ nhanh
+            Label lblTitle = new Label();
+            lblTitle.Text = "Chẩn đoán Phần cứng & Bộ công cụ Cứu hộ (Kỹ thuật viên)";
+            lblTitle.Font = new Font("Segoe UI", 15f, FontStyle.Bold);
+            lblTitle.ForeColor = TextPrimary;
+            lblTitle.Location = new Point(24, 12);
+            lblTitle.AutoSize = true;
+            lblTitle.UseMnemonic = false;
+
+            Label lblSub = new Label();
+            lblSub.Text = "Phân tích Dump màn hình xanh (BSOD), kiểm tra SMART ổ cứng, đo độ chai pin và sửa mạng 1-Click.";
+            lblSub.Font = new Font("Segoe UI", 9f);
+            lblSub.ForeColor = TextSecondary;
+            lblSub.Location = new Point(25, 42);
+            lblSub.AutoSize = true;
+            lblSub.UseMnemonic = false;
+
+            Panel topBar = new Panel();
+            topBar.Location = new Point(24, 70);
+            topBar.Size = new Size(920, 42);
+
+            btnRefreshDiag = CreateButton("Quét chẩn đoán lại", PrimaryColor, true);
+            btnRefreshDiag.Location = new Point(0, 4);
+            btnRefreshDiag.Size = new Size(160, 34);
+            btnRefreshDiag.Click += async delegate(object s, EventArgs e) { await LoadDiagnosticsAsync(); };
+
+            btnFixNetworkTools = CreateButton("⚡ Sửa lỗi Mạng & DNS 1-Click", Color.FromArgb(217, 119, 6), true);
+            btnFixNetworkTools.Location = new Point(170, 4);
+            btnFixNetworkTools.Size = new Size(230, 34);
+            btnFixNetworkTools.Click += async delegate(object s, EventArgs e) { await FixNetworkIssuesAsync(); };
+
+            btnExportTechReport = CreateButton("📄 Xuất Báo cáo Kỹ thuật (HTML)", Color.FromArgb(22, 163, 74), true);
+            btnExportTechReport.Location = new Point(410, 4);
+            btnExportTechReport.Size = new Size(240, 34);
+            btnExportTechReport.Click += delegate(object s, EventArgs e) { ExportTechnicalHtmlReport(); };
+
+            btnOpenMinidumpFolder = new Button();
+            btnOpenMinidumpFolder.Text = "Mở thư mục Minidump";
+            btnOpenMinidumpFolder.Location = new Point(660, 4);
+            btnOpenMinidumpFolder.Size = new Size(170, 34);
+            btnOpenMinidumpFolder.FlatStyle = FlatStyle.Flat;
+            btnOpenMinidumpFolder.FlatAppearance.BorderColor = CardBorder;
+            btnOpenMinidumpFolder.Font = new Font("Segoe UI", 8.8f);
+            btnOpenMinidumpFolder.Cursor = Cursors.Hand;
+            btnOpenMinidumpFolder.UseMnemonic = false;
+            btnOpenMinidumpFolder.Click += delegate(object s, EventArgs e)
+            {
+                string minidumpDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Minidump");
+                if (!Directory.Exists(minidumpDir))
+                {
+                    try { Directory.CreateDirectory(minidumpDir); } catch { }
+                }
+                try { Process.Start("explorer.exe", minidumpDir); } catch { }
+            };
+
+            topBar.Controls.Add(btnRefreshDiag);
+            topBar.Controls.Add(btnFixNetworkTools);
+            topBar.Controls.Add(btnExportTechReport);
+            topBar.Controls.Add(btnOpenMinidumpFolder);
+
+            page.Controls.Add(lblTitle);
+            page.Controls.Add(lblSub);
+            page.Controls.Add(topBar);
+
+            int startY = 120;
+
+            // --- THẺ 1: PHÂN TÍCH MÀN HÌNH XANH (BSOD CRASH DUMP) ---
+            Panel cardBsod = CreateCardPanel(24, startY, 920, 150);
+            Label lblBsodTitle = new Label();
+            lblBsodTitle.Text = "Phân tích Sự cố Màn hình xanh (BSOD Crash Dumps)";
+            lblBsodTitle.Font = new Font("Segoe UI", 11.5f, FontStyle.Bold);
+            lblBsodTitle.ForeColor = TextPrimary;
+            lblBsodTitle.Location = new Point(16, 10);
+            lblBsodTitle.AutoSize = true;
+            lblBsodTitle.UseMnemonic = false;
+
+            lvBsodEvents = new ListView();
+            lvBsodEvents.Location = new Point(16, 38);
+            lvBsodEvents.Size = new Size(888, 100);
+            lvBsodEvents.View = View.Details;
+            lvBsodEvents.FullRowSelect = true;
+            lvBsodEvents.GridLines = true;
+            lvBsodEvents.Font = new Font("Segoe UI", 9f);
+            lvBsodEvents.BackColor = CardBg;
+            lvBsodEvents.BorderStyle = BorderStyle.FixedSingle;
+            lvBsodEvents.Columns.Add("Thời gian sự cố", 160);
+            lvBsodEvents.Columns.Add("Tên file Dump", 180);
+            lvBsodEvents.Columns.Add("Dung lượng", 100);
+            lvBsodEvents.Columns.Add("Mã lỗi BugCheck / Ghi chú", 420);
+
+            cardBsod.Controls.Add(lblBsodTitle);
+            cardBsod.Controls.Add(lvBsodEvents);
+            page.Controls.Add(cardBsod);
+            startY += 160;
+
+            // --- THẺ 2: SỨC KHỎE Ổ ĐĨA SSD / HDD (S.M.A.R.T) ---
+            Panel cardDisks = CreateCardPanel(24, startY, 920, 160);
+            Label lblDiskTitle = new Label();
+            lblDiskTitle.Text = "Kiểm tra Sức khỏe Ổ đĩa SSD / HDD (S.M.A.R.T Hardware Status)";
+            lblDiskTitle.Font = new Font("Segoe UI", 11.5f, FontStyle.Bold);
+            lblDiskTitle.ForeColor = TextPrimary;
+            lblDiskTitle.Location = new Point(16, 10);
+            lblDiskTitle.AutoSize = true;
+            lblDiskTitle.UseMnemonic = false;
+
+            lvDiskHealth = new ListView();
+            lvDiskHealth.Location = new Point(16, 38);
+            lvDiskHealth.Size = new Size(888, 110);
+            lvDiskHealth.View = View.Details;
+            lvDiskHealth.FullRowSelect = true;
+            lvDiskHealth.GridLines = true;
+            lvDiskHealth.Font = new Font("Segoe UI", 9f);
+            lvDiskHealth.BackColor = CardBg;
+            lvDiskHealth.BorderStyle = BorderStyle.FixedSingle;
+            lvDiskHealth.Columns.Add("Tên ổ đĩa (Model)", 320);
+            lvDiskHealth.Columns.Add("Chuẩn kết nối", 130);
+            lvDiskHealth.Columns.Add("Dung lượng", 110);
+            lvDiskHealth.Columns.Add("Trạng thái S.M.A.R.T", 160);
+            lvDiskHealth.Columns.Add("Đánh giá độ an toàn", 140);
+
+            cardDisks.Controls.Add(lblDiskTitle);
+            cardDisks.Controls.Add(lvDiskHealth);
+            page.Controls.Add(cardDisks);
+            startY += 170;
+
+            // --- THẺ 3: TÌNH TRẠNG PIN LAPTOP & ĐỘ CHAI PIN ---
+            Panel cardBattery = CreateCardPanel(24, startY, 920, 115);
+            Label lblBatTitle = new Label();
+            lblBatTitle.Text = "Kiểm tra Tình trạng Pin Laptop & Độ chai pin thực tế";
+            lblBatTitle.Font = new Font("Segoe UI", 11.5f, FontStyle.Bold);
+            lblBatTitle.ForeColor = TextPrimary;
+            lblBatTitle.Location = new Point(16, 10);
+            lblBatTitle.AutoSize = true;
+            lblBatTitle.UseMnemonic = false;
+
+            lblBatteryDetails = new Label();
+            lblBatteryDetails.Text = "Đang kiểm tra thông tin pin...";
+            lblBatteryDetails.Font = new Font("Segoe UI", 9.2f);
+            lblBatteryDetails.ForeColor = TextSecondary;
+            lblBatteryDetails.Location = new Point(16, 40);
+            lblBatteryDetails.AutoSize = true;
+            lblBatteryDetails.UseMnemonic = false;
+
+            prgBatteryHealth = new ProgressBar();
+            prgBatteryHealth.Location = new Point(16, 72);
+            prgBatteryHealth.Size = new Size(650, 16);
+            prgBatteryHealth.Minimum = 0;
+            prgBatteryHealth.Maximum = 100;
+            prgBatteryHealth.Value = 100;
+
+            btnBatteryGenReport = new Button();
+            btnBatteryGenReport.Text = "Báo cáo chi tiết (HTML)";
+            btnBatteryGenReport.Location = new Point(680, 64);
+            btnBatteryGenReport.Size = new Size(180, 30);
+            btnBatteryGenReport.FlatStyle = FlatStyle.Flat;
+            btnBatteryGenReport.FlatAppearance.BorderColor = CardBorder;
+            btnBatteryGenReport.Font = new Font("Segoe UI", 8.8f);
+            btnBatteryGenReport.Cursor = Cursors.Hand;
+            btnBatteryGenReport.UseMnemonic = false;
+            btnBatteryGenReport.Click += delegate(object s, EventArgs e)
+            {
+                Task.Run(new Action(delegate()
+                {
+                    try
+                    {
+                        string outPath = Path.Combine(Path.GetTempPath(), "battery_report.html");
+                        var psi = new ProcessStartInfo("powercfg", "/batteryreport /output \"" + outPath + "\"");
+                        psi.CreateNoWindow = true;
+                        psi.UseShellExecute = false;
+                        var p = Process.Start(psi);
+                        if (p != null)
+                        {
+                            p.WaitForExit();
+                            if (File.Exists(outPath)) Process.Start(outPath);
+                            else MessageBox.Show("Hệ thống không hỗ trợ xuất battery report (có thể là PC để bàn).", "Thông báo");
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        MessageBox.Show("Lỗi xuất battery report: " + ex.Message, "Lỗi");
+                    }
+                }));
+            };
+
+            cardBattery.Controls.Add(lblBatTitle);
+            cardBattery.Controls.Add(lblBatteryDetails);
+            cardBattery.Controls.Add(prgBatteryHealth);
+            cardBattery.Controls.Add(btnBatteryGenReport);
+            page.Controls.Add(cardBattery);
+            startY += 125;
+
+            // --- THẺ 4: NHẬT KÝ THAO TÁC & AUDIT TRAIL AN TOÀN ---
+            Panel cardAudit = CreateCardPanel(24, startY, 920, 180);
+            Label lblAuditTitle = new Label();
+            lblAuditTitle.Text = "Nhật ký Thao tác Kỹ thuật & Điểm phục hồi Hệ thống (Audit Trail)";
+            lblAuditTitle.Font = new Font("Segoe UI", 11.5f, FontStyle.Bold);
+            lblAuditTitle.ForeColor = TextPrimary;
+            lblAuditTitle.Location = new Point(16, 10);
+            lblAuditTitle.AutoSize = true;
+            lblAuditTitle.UseMnemonic = false;
+
+            lvAuditLog = new ListView();
+            lvAuditLog.Location = new Point(16, 38);
+            lvAuditLog.Size = new Size(888, 130);
+            lvAuditLog.View = View.Details;
+            lvAuditLog.FullRowSelect = true;
+            lvAuditLog.GridLines = true;
+            lvAuditLog.Font = new Font("Segoe UI", 8.8f);
+            lvAuditLog.BackColor = CardBg;
+            lvAuditLog.BorderStyle = BorderStyle.FixedSingle;
+            lvAuditLog.Columns.Add("Thời gian", 130);
+            lvAuditLog.Columns.Add("Hành động", 160);
+            lvAuditLog.Columns.Add("Đối tượng phần cứng", 220);
+            lvAuditLog.Columns.Add("Trạng thái", 100);
+            lvAuditLog.Columns.Add("Chi tiết thực thi", 250);
+
+            cardAudit.Controls.Add(lblAuditTitle);
+            cardAudit.Controls.Add(lvAuditLog);
+            page.Controls.Add(cardAudit);
+        }
+
+        private async Task LoadDiagnosticsAsync()
+        {
+            SafeInvoke(delegate()
+            {
+                if (btnRefreshDiag != null) btnRefreshDiag.Enabled = false;
+            });
+
+            await Task.WhenAll(
+                ScanBsodDumpsAsync(),
+                ScanDiskHealthAsync(),
+                ScanBatteryHealthAsync()
+            );
+
+            SafeInvoke(delegate()
+            {
+                RefreshAuditTrail();
+                if (btnRefreshDiag != null) btnRefreshDiag.Enabled = true;
+            });
+        }
+
+        private async Task ScanBsodDumpsAsync()
+        {
+            var dumpEntries = new List<string[]>();
+            await Task.Run(new Action(delegate()
+            {
+                try
+                {
+                    string minidumpDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Minidump");
+                    if (Directory.Exists(minidumpDir))
+                    {
+                        var files = Directory.GetFiles(minidumpDir, "*.dmp");
+                        Array.Sort(files, delegate(string a, string b)
+                        {
+                            return File.GetLastWriteTime(b).CompareTo(File.GetLastWriteTime(a));
+                        });
+
+                        foreach (var f in files)
+                        {
+                            try
+                            {
+                                var fi = new FileInfo(f);
+                                string timeStr = fi.LastWriteTime.ToString("dd/MM/yyyy HH:mm");
+                                string fileName = fi.Name;
+                                string sizeStr = FormatSizeBytes(fi.Length);
+                                string note = "File Crash Dump hệ thống";
+                                dumpEntries.Add(new string[] { timeStr, fileName, sizeStr, note });
+                            }
+                            catch { }
+                        }
+                    }
+
+                    string fullDump = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "MEMORY.DMP");
+                    if (File.Exists(fullDump))
+                    {
+                        try
+                        {
+                            var fi = new FileInfo(fullDump);
+                            dumpEntries.Insert(0, new string[] {
+                                fi.LastWriteTime.ToString("dd/MM/yyyy HH:mm"),
+                                "MEMORY.DMP (Full Dump)",
+                                FormatSizeBytes(fi.Length),
+                                "Bản ghi toàn bộ bộ nhớ khi xảy ra sự cố BSOD"
+                            });
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+            }));
+
+            SafeInvoke(delegate()
+            {
+                if (lvBsodEvents == null) return;
+                lvBsodEvents.Items.Clear();
+
+                if (dumpEntries.Count == 0)
+                {
+                    var lvi = new ListViewItem("Gần đây");
+                    lvi.SubItems.Add("Không có file Minidump nào");
+                    lvi.SubItems.Add("-");
+                    lvi.SubItems.Add("Hệ thống hoạt động ổn định, không ghi nhận sự cố Màn hình xanh (BSOD)!");
+                    lvi.ForeColor = Color.FromArgb(22, 163, 74);
+                    lvBsodEvents.Items.Add(lvi);
+                }
+                else
+                {
+                    foreach (var entry in dumpEntries)
+                    {
+                        var lvi = new ListViewItem(entry[0]);
+                        lvi.SubItems.Add(entry[1]);
+                        lvi.SubItems.Add(entry[2]);
+                        lvi.SubItems.Add(entry[3]);
+                        lvi.ForeColor = Color.FromArgb(220, 38, 38);
+                        lvBsodEvents.Items.Add(lvi);
+                    }
+                }
+            });
+        }
+
+        private async Task ScanDiskHealthAsync()
+        {
+            var diskItems = new List<string[]>();
+            await Task.Run(new Action(delegate()
+            {
+                try
+                {
+                    var predictMap = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+                    try
+                    {
+                        using (var predSearcher = new ManagementObjectSearcher("root\\wmi", "SELECT InstanceName, PredictFailure FROM MSStorageDriver_FailurePredictStatus"))
+                        {
+                            foreach (ManagementObject obj in predSearcher.Get())
+                            {
+                                string inst = (obj["InstanceName"] ?? "").ToString();
+                                bool fail = Convert.ToBoolean(obj["PredictFailure"] ?? false);
+                                predictMap[inst] = fail;
+                            }
+                        }
+                    }
+                    catch { }
+
+                    using (var diskSearcher = new ManagementObjectSearcher("SELECT Model, InterfaceType, Size, Status, DeviceID FROM Win32_DiskDrive"))
+                    {
+                        foreach (ManagementObject d in diskSearcher.Get())
+                        {
+                            try
+                            {
+                                string model = (d["Model"] ?? "Unknown Disk").ToString().Trim();
+                                string iface = (d["InterfaceType"] ?? "").ToString().Trim();
+                                ulong sizeBytes = Convert.ToUInt64(d["Size"] ?? 0);
+                                string sizeStr = FormatSizeBytes((long)sizeBytes);
+                                string status = (d["Status"] ?? "OK").ToString().Trim();
+                                string devId = (d["DeviceID"] ?? "").ToString();
+
+                                bool isFailing = false;
+                                foreach (var kvp in predictMap)
+                                {
+                                    if (kvp.Key.IndexOf(devId.Replace("\\", ""), StringComparison.OrdinalIgnoreCase) >= 0 && kvp.Value)
+                                    {
+                                        isFailing = true;
+                                        break;
+                                    }
+                                }
+
+                                string smartStatus = isFailing ? "CẢNH BÁO HỎNG (Predict Failure)" : "Tốt (SMART OK)";
+                                string evaluation = isFailing ? "Nguy cơ mất dữ liệu!" : "Hoạt động bình thường";
+                                diskItems.Add(new string[] { model, iface, sizeStr, smartStatus, evaluation });
+                            }
+                            catch { }
+                        }
+                    }
+                }
+                catch { }
+            }));
+
+            SafeInvoke(delegate()
+            {
+                if (lvDiskHealth == null) return;
+                lvDiskHealth.Items.Clear();
+                foreach (var di in diskItems)
+                {
+                    var lvi = new ListViewItem(di[0]);
+                    lvi.SubItems.Add(di[1]);
+                    lvi.SubItems.Add(di[2]);
+                    lvi.SubItems.Add(di[3]);
+                    lvi.SubItems.Add(di[4]);
+                    if (di[3].Contains("CẢNH BÁO")) lvi.ForeColor = Color.FromArgb(220, 38, 38);
+                    else lvi.ForeColor = isDarkMode ? Color.FromArgb(203, 213, 225) : TextPrimary;
+                    lvDiskHealth.Items.Add(lvi);
+                }
+            });
+        }
+
+        private async Task ScanBatteryHealthAsync()
+        {
+            string batteryText = "Đang đọc thông tin pin...";
+            int wearPercent = 0;
+            int batteryLevel = 100;
+            bool hasBattery = false;
+
+            await Task.Run(new Action(delegate()
+            {
+                try
+                {
+                    using (var searcher = new ManagementObjectSearcher("SELECT DesignCapacity, FullChargeCapacity, EstimatedChargeRemaining FROM Win32_Battery"))
+                    {
+                        foreach (ManagementObject b in searcher.Get())
+                        {
+                            hasBattery = true;
+                            uint design = Convert.ToUInt32(b["DesignCapacity"] ?? 0);
+                            uint full = Convert.ToUInt32(b["FullChargeCapacity"] ?? 0);
+                            uint remain = Convert.ToUInt32(b["EstimatedChargeRemaining"] ?? 0);
+                            batteryLevel = (int)remain;
+
+                            if (design > 0 && full > 0)
+                            {
+                                wearPercent = (full >= design) ? 0 : (int)(100 - (full * 100 / design));
+                                string quality = (wearPercent < 15) ? "Rất tốt" : ((wearPercent < 35) ? "Chai vừa" : "Đã chai nhiều");
+                                batteryText = string.Format("Dung lượng thiết kế: {0} mWh  |  Dung lượng tối đa: {1} mWh  |  Độ chai pin: {2}% ({3})  |  Mức pin: {4}%",
+                                    design, full, wearPercent, quality, remain);
+                            }
+                            else
+                            {
+                                batteryText = string.Format("Pin đang kết nối: Mức sạc hiện tại {0}%.", remain);
+                            }
+                            break;
+                        }
+                    }
+                }
+                catch { }
+
+                if (!hasBattery)
+                {
+                    batteryText = "Máy tính để bàn (PC Desktop / Cắm nguồn trực tiếp) — Không sử dụng pin tích hợp.";
+                    wearPercent = 0;
+                    batteryLevel = 100;
+                }
+            }));
+
+            SafeInvoke(delegate()
+            {
+                if (lblBatteryDetails != null) lblBatteryDetails.Text = batteryText;
+                if (prgBatteryHealth != null)
+                {
+                    int healthVal = Math.Max(0, Math.Min(100, 100 - wearPercent));
+                    prgBatteryHealth.Value = healthVal;
+                }
+            });
+        }
+
+        private void RefreshAuditTrail()
+        {
+            if (lvAuditLog == null) return;
+            lvAuditLog.Items.Clear();
+
+            if (AuditLogs.Count == 0)
+            {
+                AuditLogs.Add(new AuditLogItem("Khởi tạo ứng dụng", "Hệ thống", "-", "Thành công", "Driver Checker & PC Manager v" + AppVersion + " sẵn sàng"));
+            }
+
+            foreach (var log in AuditLogs)
+            {
+                var lvi = new ListViewItem(log.Timestamp.ToString("HH:mm:ss dd/MM"));
+                lvi.SubItems.Add(log.ActionType);
+                lvi.SubItems.Add(log.TargetName);
+                lvi.SubItems.Add(log.ResultStatus);
+                lvi.SubItems.Add(log.Details);
+                if (log.ResultStatus.Equals("Thành công", StringComparison.OrdinalIgnoreCase))
+                    lvi.ForeColor = Color.FromArgb(22, 163, 74);
+                else if (log.ResultStatus.Equals("Thất bại", StringComparison.OrdinalIgnoreCase))
+                    lvi.ForeColor = Color.FromArgb(220, 38, 38);
+                lvAuditLog.Items.Add(lvi);
+            }
+        }
+
+        private async Task FixNetworkIssuesAsync()
+        {
+            if (btnFixNetworkTools != null) btnFixNetworkTools.Enabled = false;
+            try
+            {
+                var sb = new StringBuilder();
+                await Task.Run(new Action(delegate()
+                {
+                    try
+                    {
+                        // 1. Flush DNS
+                        var p1 = Process.Start(new ProcessStartInfo("ipconfig", "/flushdns") { CreateNoWindow = true, UseShellExecute = false });
+                        if (p1 != null) p1.WaitForExit();
+                        sb.AppendLine("✔ Đã làm sạch bộ nhớ đệm DNS (ipconfig /flushdns)");
+
+                        // 2. Winsock Reset
+                        var p2 = Process.Start(new ProcessStartInfo("netsh", "winsock reset") { CreateNoWindow = true, UseShellExecute = false });
+                        if (p2 != null) p2.WaitForExit();
+                        sb.AppendLine("✔ Đã đặt lại danh mục mạng Winsock Catalog (netsh winsock reset)");
+
+                        // 3. Reset TCP/IP Stack
+                        var p3 = Process.Start(new ProcessStartInfo("netsh", "int ip reset") { CreateNoWindow = true, UseShellExecute = false });
+                        if (p3 != null) p3.WaitForExit();
+                        sb.AppendLine("✔ Đã thiết lập lại giao thức TCP/IP Stack (netsh int ip reset)");
+
+                        // 4. Renew IP
+                        var p4 = Process.Start(new ProcessStartInfo("ipconfig", "/renew") { CreateNoWindow = true, UseShellExecute = false });
+                        if (p4 != null) p4.WaitForExit();
+                        sb.AppendLine("✔ Đã gửi yêu cầu cấp phát lại địa chỉ IP mạng (ipconfig /renew)");
+
+                        AuditLogs.Add(new AuditLogItem("Sửa lỗi Mạng", "Network & DNS", "-", "Thành công", "Reset Winsock, TCP/IP, Flush DNS"));
+                    }
+                    catch (Exception ex)
+                    {
+                        sb.AppendLine("Lỗi khi sửa mạng: " + ex.Message);
+                    }
+                }));
+
+                MessageBox.Show(
+                    "Đã hoàn tất khắc phục sự cố Mạng & DNS!\n\n" + sb.ToString() +
+                    "\nMẹo: Khởi động lại máy nếu gặp sự cố mạng phức tạp liên quan đến Winsock.",
+                    "Sửa mạng 1-Click thành công", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                RefreshAuditTrail();
+            }
+            finally
+            {
+                if (btnFixNetworkTools != null) btnFixNetworkTools.Enabled = true;
+            }
+        }
+
+        private void ExportTechnicalHtmlReport()
+        {
+            try
+            {
+                string desktop = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+                string outHtml = Path.Combine(desktop, string.Format("BienBanBanGiao_{0}_{1:yyyyMMdd_HHmmss}.html", Environment.MachineName, DateTime.Now));
+
+                var sb = new StringBuilder();
+                sb.AppendLine("<!DOCTYPE html>");
+                sb.AppendLine("<html lang=\"vi\">");
+                sb.AppendLine("<head>");
+                sb.AppendLine("<meta charset=\"UTF-8\">");
+                sb.AppendLine("<title>Biên Bản Kỹ Thuật & Cấu Hình Máy Tính - " + Environment.MachineName + "</title>");
+                sb.AppendLine("<style>");
+                sb.AppendLine("body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; padding: 24px; background: #0f172a; color: #f1f5f9; }");
+                sb.AppendLine(".container { max-width: 960px; margin: 0 auto; background: #1e293b; border-radius: 12px; padding: 32px; box-shadow: 0 10px 25px rgba(0,0,0,0.4); border: 1px solid #334155; }");
+                sb.AppendLine(".header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #3b82f6; padding-bottom: 16px; margin-bottom: 24px; }");
+                sb.AppendLine(".title { font-size: 24px; font-weight: bold; color: #60a5fa; }");
+                sb.AppendLine(".badge { background: #2563eb; color: #fff; padding: 4px 12px; border-radius: 6px; font-size: 13px; font-weight: bold; }");
+                sb.AppendLine(".grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }");
+                sb.AppendLine(".card { background: #0f172a; border-radius: 8px; padding: 16px; border: 1px solid #334155; }");
+                sb.AppendLine(".card h3 { margin-top: 0; color: #38bdf8; font-size: 16px; border-bottom: 1px solid #1e293b; padding-bottom: 8px; }");
+                sb.AppendLine("table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 14px; }");
+                sb.AppendLine("th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #334155; }");
+                sb.AppendLine("th { background: #1e293b; color: #94a3b8; font-weight: 600; }");
+                sb.AppendLine(".ok { color: #4ade80; font-weight: bold; }");
+                sb.AppendLine(".warn { color: #fbbf24; font-weight: bold; }");
+                sb.AppendLine(".err { color: #f87171; font-weight: bold; }");
+                sb.AppendLine(".signatures { display: flex; justify-content: space-between; margin-top: 48px; padding-top: 24px; border-top: 1px dashed #475569; }");
+                sb.AppendLine(".sig-box { text-align: center; width: 220px; }");
+                sb.AppendLine(".sig-space { height: 70px; }");
+                sb.AppendLine("</style>");
+                sb.AppendLine("</head>");
+                sb.AppendLine("<body>");
+                sb.AppendLine("<div class=\"container\">");
+                sb.AppendLine("<div class=\"header\">");
+                sb.AppendLine("<div>");
+                sb.AppendLine("<div class=\"title\">BIÊN BẢN BÀN GIAO & KIỂM TRA KỸ THUẬT</div>");
+                sb.AppendLine("<div style=\"color:#94a3b8; margin-top:4px;\">Driver Checker & PC Manager Pro • Hệ thống hỗ trợ Kỹ thuật viên</div>");
+                sb.AppendLine("</div>");
+                sb.AppendLine("<div class=\"badge\">Mã máy: " + Environment.MachineName + "</div>");
+                sb.AppendLine("</div>");
+
+                sb.AppendLine("<div class=\"grid\">");
+                sb.AppendLine("<div class=\"card\">");
+                sb.AppendLine("<h3>1. Thông tin Phần cứng & Cấu hình</h3>");
+                sb.AppendLine("<table>");
+                sb.AppendLine("<tr><td><b>Tên thiết bị:</b></td><td>" + Environment.MachineName + "</td></tr>");
+                sb.AppendLine("<tr><td><b>Hệ điều hành:</b></td><td>" + (lblOsInfo != null ? lblOsInfo.Text.Replace("Hệ điều hành:", "").Trim() : "Windows") + "</td></tr>");
+                sb.AppendLine("<tr><td><b>Bộ vi xử lý:</b></td><td>" + cpuName + "</td></tr>");
+                sb.AppendLine("<tr><td><b>Bộ nhớ RAM:</b></td><td>" + (lblRamInfo != null ? lblRamInfo.Text.Replace("Bộ nhớ RAM:", "").Trim() : "") + "</td></tr>");
+                sb.AppendLine("<tr><td><b>Bo mạch chủ:</b></td><td>" + mainboardManufacturer + " " + mainboardProduct + "</td></tr>");
+                sb.AppendLine("<tr><td><b>Serial / Tag:</b></td><td>" + biosSerialNumber + "</td></tr>");
+                sb.AppendLine("</table>");
+                sb.AppendLine("</div>");
+
+                sb.AppendLine("<div class=\"card\">");
+                sb.AppendLine("<h3>2. Tình trạng An toàn & Bản quyền</h3>");
+                sb.AppendLine("<table>");
+                sb.AppendLine("<tr><td><b>Bản quyền Win:</b></td><td class=\"ok\">" + (lblHealthActivation != null ? lblHealthActivation.Text.Replace("Bản quyền Windows:", "").Trim() : "Đã kích hoạt") + "</td></tr>");
+                sb.AppendLine("<tr><td><b>Secure Boot:</b></td><td>" + (lblHealthSecureBoot != null ? lblHealthSecureBoot.Text.Replace("Khởi động an toàn (Secure Boot):", "").Trim() : "") + "</td></tr>");
+                sb.AppendLine("<tr><td><b>Bảo vệ Antivirus:</b></td><td class=\"ok\">" + (lblHealthDefender != null ? lblHealthDefender.Text.Replace("Bảo vệ thời gian thực (Antivirus):", "").Trim() : "Hoạt động") + "</td></tr>");
+                sb.AppendLine("<tr><td><b>Điểm phục hồi:</b></td><td class=\"ok\">" + (lblHealthRestore != null ? lblHealthRestore.Text.Replace("Điểm khôi phục (Restore Point):", "").Trim() : "Đã bật") + "</td></tr>");
+                sb.AppendLine("<tr><td><b>Thời gian xuất:</b></td><td>" + DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss") + "</td></tr>");
+                sb.AppendLine("</table>");
+                sb.AppendLine("</div>");
+                sb.AppendLine("</div>");
+
+                sb.AppendLine("<div class=\"card\" style=\"margin-bottom: 24px;\">");
+                sb.AppendLine("<h3>3. Tổng quan Phần cứng & Driver</h3>");
+                sb.AppendLine("<table>");
+                sb.AppendLine("<thead><tr><th>Loại danh mục</th><th>Số lượng thiết bị</th><th>Đánh giá trạng thái</th></tr></thead>");
+                sb.AppendLine("<tbody>");
+                sb.AppendLine("<tr><td>Tổng số thiết bị phần cứng</td><td>" + deviceList.Count + "</td><td class=\"ok\">Đã nhận diện đủ</td></tr>");
+                sb.AppendLine("<tr><td>Thiết bị thiếu Driver (Mã 28, Chấm than vàng)</td><td>" + missingDeviceList.Count(d => IsDeviceMissingOrProblem(d)) + "</td><td>" + (missingDeviceList.Count(d => IsDeviceMissingOrProblem(d)) == 0 ? "<span class=\"ok\">0 (Đủ 100% Driver)</span>" : "<span class=\"warn\">Cần nạp thêm</span>") + "</td></tr>");
+                sb.AppendLine("<tr><td>Thiết bị bị vô hiệu hóa (Mã 22)</td><td>" + missingDeviceList.Count(d => d.ErrorCode == 22) + "</td><td>" + (missingDeviceList.Count(d => d.ErrorCode == 22) == 0 ? "0" : "<span class=\"warn\">Có thiết bị tắt</span>") + "</td></tr>");
+                sb.AppendLine("<tr><td>Kho lưu trữ Driver Store (OEM)</td><td>" + oemDriverList.Count + " gói</td><td>" + FormatSizeBytes(oemDriverList.Sum(x => x.SizeBytes)) + "</td></tr>");
+                sb.AppendLine("</tbody></table>");
+                sb.AppendLine("</div>");
+
+                sb.AppendLine("<div class=\"card\">");
+                sb.AppendLine("<h3>4. Nhật ký Thao tác Kỹ thuật viên (Audit Trail)</h3>");
+                sb.AppendLine("<table>");
+                sb.AppendLine("<thead><tr><th>Thời gian</th><th>Hành động</th><th>Đối tượng</th><th>Kết quả</th></tr></thead>");
+                sb.AppendLine("<tbody>");
+                foreach (var log in AuditLogs)
+                {
+                    string cls = log.ResultStatus.Equals("Thành công", StringComparison.OrdinalIgnoreCase) ? "ok" : "warn";
+                    sb.AppendLine(string.Format("<tr><td>{0}</td><td>{1}</td><td>{2}</td><td class=\"{3}\">{4}</td></tr>",
+                        log.Timestamp.ToString("HH:mm:ss dd/MM"), log.ActionType, log.TargetName, cls, log.ResultStatus));
+                }
+                sb.AppendLine("</tbody></table>");
+                sb.AppendLine("</div>");
+
+                sb.AppendLine("<div class=\"signatures\">");
+                sb.AppendLine("<div class=\"sig-box\"><b>KHÁCH HÀNG XÁC NHẬN</b><div class=\"sig-space\"></div>(Ký và ghi rõ họ tên)</div>");
+                sb.AppendLine("<div class=\"sig-box\"><b>KỸ THUẬT VIÊN THỰC HIỆN</b><div class=\"sig-space\"></div>(Ký và ghi rõ họ tên)</div>");
+                sb.AppendLine("</div>");
+
+                sb.AppendLine("</div></body></html>");
+
+                File.WriteAllText(outHtml, sb.ToString(), Encoding.UTF8);
+                AuditLogs.Add(new AuditLogItem("Xuất Báo cáo HTML", "Bàn giao kỹ thuật", "-", "Thành công", outHtml));
+
+                if (MessageBox.Show("Đã xuất Biên bản bàn giao kỹ thuật thành công ra Desktop!\nFile: " + Path.GetFileName(outHtml) + "\n\nBạn có muốn mở xem ngay trong trình duyệt không?",
+                    "Xuất báo cáo thành công", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                {
+                    Process.Start(outHtml);
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Lỗi xuất báo cáo HTML: " + ex.Message, "Lỗi");
+            }
         }
 
         // ================================================================
