@@ -1,15 +1,15 @@
-# 🔍 Driver Checker v1.2
+# 🔍 Driver Checker & PC Manager v3.0
 
 <p align="center">
   <img src="logo.png" width="160" alt="Driver Checker Logo"/>
   <br>
-  <b>Công cụ kiểm tra, cập nhật driver chính chủ từ Microsoft & sao lưu/khôi phục driver offline cho Windows 10/11</b>
+  <b>Công cụ cứu hộ Driver thiếu (1-Click .CAB), quản lý Driver Store (.ZIP), Driver Máy in LAN & cài phần mềm thiết yếu cho kỹ thuật viên</b>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-blue?logo=windows" alt="Windows"/>
   <img src="https://img.shields.io/badge/.NET%20Framework-4.8%20(Built--in)-green" alt=".NET"/>
-  <img src="https://img.shields.io/badge/Size-200%20KB%20(Standalone)-orange" alt="Size"/>
+  <img src="https://img.shields.io/badge/Size-350%20KB%20(Single%20EXE)-orange" alt="Size"/>
   <img src="https://img.shields.io/badge/License-MIT-lightgrey" alt="License"/>
 </p>
 

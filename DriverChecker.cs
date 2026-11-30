@@ -1,14 +1,15 @@
 // ================================================================
-// DRIVER CHECKER & PC MANAGER v2.0
+// DRIVER CHECKER & PC MANAGER v3.0
 // Giao diện phong cách Windows 11 Fluent Dashboard
 // Tiếng Việt 100% chuẩn xác, dễ hiểu, không lỗi font
 // - Bảng điều khiển thông số máy tính chi tiết
 // - 3 Đồng hồ tròn hiệu năng thời gian thực (CPU, RAM, Ổ đĩa C)
 // - Kiểm tra, cập nhật driver Microsoft & Tải driver GPU từ hãng
-// - Sao lưu Driver TÙY CHỌN (chọn driver thiết yếu / cần thiết)
-// - Khôi phục driver OEM offline qua USB (Không cần mạng)
+// - Cứu hộ Driver thiếu (HWID) & Từ điển nhận diện phần cứng Offline
+// - Driver Máy in: Quét máy in LAN, Kho tra cứu Offline & Sao lưu PrintBRM
+// - Quản lý Driver Store: Sao lưu nén .ZIP, Lọc bản cũ & Dọn dẹp Driver thừa
 // - Cài đặt ứng dụng thiết yếu 1-Click qua Microsoft Winget
-// Tương thích C# 5 / .NET Framework 4.8
+// Tương thích C# 5 / .NET Framework 4.8 (1 File .EXE duy nhất)
 // ================================================================
 
 using System;
@@ -17,13 +18,17 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Management;
 using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using System.Xml;
 
 namespace DriverChecker
 {
@@ -39,7 +44,7 @@ namespace DriverChecker
             if (string.IsNullOrEmpty(dir)) dir = AppDomain.CurrentDomain.BaseDirectory;
             _logPath = Path.Combine(dir, "DriverChecker.log");
             Log("========================================");
-            Log("Driver Checker & PC Manager v2.0 khởi động");
+            Log("Driver Checker & PC Manager v3.0 khởi động");
             Log(string.Format("Hệ điều hành: {0}", Environment.OSVersion));
             Log(string.Format("Tên máy: {0}", Environment.MachineName));
             Log("========================================");
@@ -93,26 +98,81 @@ namespace DriverChecker
         }
     }
 
-    // ======== Model Driver OEM để sao lưu ========
+    // ======== Model Driver OEM trong Driver Store ========
     public class OemDriverItem
     {
         public string InfName;
+        public string OriginalInf;
         public string DeviceName;
         public string Category;
         public string Manufacturer;
         public string DriverVersion;
         public string DriverDate;
         public bool IsEssential;
+        public bool IsInUse;
+        public bool IsOldDuplicate;
+        public long SizeBytes;
+        public string SizeText;
+        public string UsageStatus;
 
         public OemDriverItem()
         {
             InfName = "";
+            OriginalInf = "";
             DeviceName = "";
             Category = "";
             Manufacturer = "";
             DriverVersion = "";
             DriverDate = "";
             IsEssential = false;
+            IsInUse = false;
+            IsOldDuplicate = false;
+            SizeBytes = 0;
+            SizeText = "-";
+            UsageStatus = "Đang dùng";
+        }
+    }
+
+    // ======== Model Máy in kết nối & Danh mục Driver Máy in ========
+    public class PrinterDeviceItem
+    {
+        public string Name;
+        public string StatusText;
+        public string DriverName;
+        public string PortInfo;
+        public string ConnectionType;
+        public string SuggestedModel;
+        public bool IsNetworkDiscovered;
+
+        public PrinterDeviceItem()
+        {
+            Name = "";
+            StatusText = "";
+            DriverName = "";
+            PortInfo = "";
+            ConnectionType = "";
+            SuggestedModel = "";
+            IsNetworkDiscovered = false;
+        }
+    }
+
+    public class PrinterCatalogEntry
+    {
+        public string Brand;
+        public string Model;
+        public string TypeDesc;
+        public string SupportOs;
+        public string OfficialUrl;
+        public string Notes;
+
+        public PrinterCatalogEntry(string brand, string model, string typeDesc, string supportOs, string url, string notes)
+        {
+            Brand = brand;
+            Model = model;
+            TypeDesc = typeDesc;
+            SupportOs = supportOs;
+            OfficialUrl = url;
+            Notes = notes;
         }
     }
 
@@ -273,13 +333,34 @@ namespace DriverChecker
         private List<MissingDeviceItem> missingDeviceList = new List<MissingDeviceItem>();
         private MissingDeviceItem currentSelectedMissing = null;
 
-        // --- Trang 4: Sao lưu & Khôi phục (Tùy chọn) ---
+        // --- Trang 4: Driver Máy in (Quét LAN, Tra cứu Offline, PrintBRM) ---
+        private ListView lvPrinters;
+        private Button btnScanPrinters;
+        private Button btnScanLanPrinters;
+        private TextBox txtPrinterSearch;
+        private ListView lvPrinterCatalog;
+        private Button btnDownloadPrinterDrv;
+        private Button btnGooglePrinterDrv;
+        private Button btnExportPrinterBrm;
+        private Button btnImportPrinterBrm;
+        private Label lblPrinterStatus;
+        private ProgressBar prgPrinter;
+        private List<PrinterDeviceItem> printerDeviceList = new List<PrinterDeviceItem>();
+        private List<PrinterCatalogEntry> printerCatalogList = new List<PrinterCatalogEntry>();
+
+        // --- Trang 5: Quản lý Driver Store, Sao lưu (.ZIP) & Dọn dẹp ---
         private TextBox txtBackupPath;
+        private CheckBox chkZipBackup;
+        private TextBox txtFilterBackup;
         private TextBox txtRestorePath;
         private Button btnStartBackup;
         private Button btnSelectEssentialBk;
+        private Button btnSelectInUseBk;
+        private Button btnSelectUnusedBk;
         private Button btnSelectAllBk;
         private Button btnDeselectBk;
+        private Button btnDeleteDrivers;
+        private Button btnRefreshStore;
         private Button btnStartRestore;
         private ListView lvBackupDrivers;
         private ProgressBar prgBackup;
@@ -287,7 +368,7 @@ namespace DriverChecker
         private Label lblBackupCount;
         private List<OemDriverItem> oemDriverList = new List<OemDriverItem>();
 
-        // --- Trang 4: Cài đặt ứng dụng ---
+        // --- Trang 6: Cài đặt ứng dụng ---
         private ListView lvApps;
         private Button btnInstallApps;
         private Button btnSelectRecApps;
@@ -365,14 +446,26 @@ namespace DriverChecker
             else if (cmd == "/restore" && args.Length >= 2)
             {
                 string path = args[1];
+                string tempExtract = "";
                 try
                 {
+                    if (File.Exists(path) && path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                    {
+                        tempExtract = Path.Combine(Path.GetTempPath(), "DriverChecker_CliRestore_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                        ZipFile.ExtractToDirectory(path, tempExtract);
+                        path = tempExtract;
+                    }
                     var psi = new ProcessStartInfo("pnputil.exe", "/add-driver \"" + path + "\\*.inf\" /subdirs /install");
                     psi.UseShellExecute = false;
                     psi.CreateNoWindow = true;
                     var p = Process.Start(psi);
                     p.WaitForExit();
-                    Environment.Exit(p.ExitCode);
+                    int code = p.ExitCode;
+                    if (!string.IsNullOrEmpty(tempExtract) && Directory.Exists(tempExtract))
+                    {
+                        try { Directory.Delete(tempExtract, true); } catch { }
+                    }
+                    Environment.Exit(code);
                 }
                 catch { Environment.Exit(1); }
                 return true;
@@ -390,9 +483,9 @@ namespace DriverChecker
         // ================================================================
         private void InitUI()
         {
-            this.Text = "Driver Checker & PC Manager v2.0 - Bảng Điều Khiển Hệ Thống";
-            this.Size = new Size(1180, 750);
-            this.MinimumSize = new Size(1000, 640);
+            this.Text = "Driver Checker & PC Manager v3.0 - Bảng Điều Khiển Hệ Thống";
+            this.Size = new Size(1200, 760);
+            this.MinimumSize = new Size(1020, 660);
             this.StartPosition = FormStartPosition.CenterScreen;
             this.Font = new Font("Segoe UI", 9.5f);
             this.BackColor = BgColor;
@@ -423,7 +516,7 @@ namespace DriverChecker
             lblAppLogo.AutoSize = true;
 
             Label lblAppSub = new Label();
-            lblAppSub.Text = "Quản lý & Cứu hộ PC v2.0";
+            lblAppSub.Text = "Quản lý & Cứu hộ PC v3.0";
             lblAppSub.Font = new Font("Segoe UI", 8.8f);
             lblAppSub.ForeColor = TextSecondary;
             lblAppSub.Location = new Point(18, 38);
@@ -436,12 +529,13 @@ namespace DriverChecker
                 "  Bảng điều khiển",
                 "  Kiểm tra Driver",
                 "  Tìm Driver thiếu (HWID)",
-                "  Sao lưu & Khôi phục",
+                "  Driver Máy in",
+                "  Quản lý & Sao lưu",
                 "  Cài đặt ứng dụng"
             };
 
             navButtons = new Button[navTitles.Length];
-            int btnY = 80;
+            int btnY = 78;
             for (int i = 0; i < navTitles.Length; i++)
             {
                 int idx = i;
@@ -451,7 +545,7 @@ namespace DriverChecker
                 btn.Size = new Size(204, 40);
                 btn.FlatStyle = FlatStyle.Flat;
                 btn.FlatAppearance.BorderSize = 0;
-                btn.Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
+                btn.Font = new Font("Segoe UI", 9.5f, (i == 0) ? FontStyle.Bold : FontStyle.Regular);
                 btn.TextAlign = ContentAlignment.MiddleLeft;
                 btn.Padding = new Padding(12, 0, 0, 0);
                 btn.Cursor = Cursors.Hand;
@@ -485,8 +579,8 @@ namespace DriverChecker
             mainContainer.Dock = DockStyle.Fill;
             mainContainer.BackColor = BgColor;
 
-            contentPages = new Panel[5];
-            for (int i = 0; i < 5; i++)
+            contentPages = new Panel[6];
+            for (int i = 0; i < 6; i++)
             {
                 contentPages[i] = new Panel();
                 contentPages[i].Dock = DockStyle.Fill;
@@ -497,8 +591,9 @@ namespace DriverChecker
             BuildDashboardPage(contentPages[0]);
             BuildDriverPage(contentPages[1]);
             BuildMissingHardwarePage(contentPages[2]);
-            BuildBackupPage(contentPages[3]);
-            BuildAppInstallerPage(contentPages[4]);
+            BuildPrinterPage(contentPages[3]);
+            BuildBackupPage(contentPages[4]);
+            BuildAppInstallerPage(contentPages[5]);
 
             this.Controls.Add(mainContainer);
             this.Controls.Add(sidebar);
@@ -521,13 +616,13 @@ namespace DriverChecker
 
             navButtons[currentPageIndex].BackColor = Color.Transparent;
             navButtons[currentPageIndex].ForeColor = TextPrimary;
-            navButtons[currentPageIndex].Font = new Font("Segoe UI", 9.8f, FontStyle.Regular);
+            navButtons[currentPageIndex].Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
             contentPages[currentPageIndex].Visible = false;
 
             currentPageIndex = index;
             navButtons[currentPageIndex].BackColor = SidebarActive;
             navButtons[currentPageIndex].ForeColor = PrimaryColor;
-            navButtons[currentPageIndex].Font = new Font("Segoe UI", 9.8f, FontStyle.Bold);
+            navButtons[currentPageIndex].Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
             contentPages[currentPageIndex].Visible = true;
 
             if (index == 1 && deviceList.Count == 0)
@@ -538,7 +633,11 @@ namespace DriverChecker
             {
                 Task.Run(async delegate() { await ScanMissingDevicesAsync(false); });
             }
-            else if (index == 3 && oemDriverList.Count == 0)
+            else if (index == 3 && printerDeviceList.Count == 0)
+            {
+                Task.Run(async delegate() { await ScanPrintersAsync(); });
+            }
+            else if (index == 4 && oemDriverList.Count == 0)
             {
                 Task.Run(async delegate() { await LoadOemDriversAsync(); });
             }
@@ -1652,13 +1751,107 @@ namespace DriverChecker
             OnMissingDeviceSelected();
         }
 
+        // Từ điển nhận diện nhanh mã Hardware ID Offline (tương tự pci.ids / usb.ids thu gọn)
+        private static readonly Dictionary<string, string> KnownHardwareIds = InitKnownHardwareIds();
+
+        private static Dictionary<string, string> InitKnownHardwareIds()
+        {
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            // Intel 600 / 700 / 800 Series Chipset, Serial IO, MEI, GNA, VMD, NPU
+            d["PCI\\VEN_8086&DEV_7A23"] = "Intel 700 Series SMBus Controller";
+            d["PCI\\VEN_8086&DEV_7A24"] = "Intel 700 Series SPI (Flash) Controller";
+            d["PCI\\VEN_8086&DEV_7A4C"] = "Intel Serial IO I2C Host Controller #0 (700 Series)";
+            d["PCI\\VEN_8086&DEV_7A4D"] = "Intel Serial IO I2C Host Controller #1 (700 Series)";
+            d["PCI\\VEN_8086&DEV_7A4E"] = "Intel Serial IO I2C Host Controller #2 (700 Series)";
+            d["PCI\\VEN_8086&DEV_7A4F"] = "Intel Serial IO I2C Host Controller #3 (700 Series)";
+            d["PCI\\VEN_8086&DEV_7A7C"] = "Intel Serial IO I2C Host Controller #4 (700 Series)";
+            d["PCI\\VEN_8086&DEV_7A7D"] = "Intel Serial IO I2C Host Controller #5 (700 Series)";
+            d["PCI\\VEN_8086&DEV_7A68"] = "Intel Management Engine Interface (MEI #1)";
+            d["PCI\\VEN_8086&DEV_7AA3"] = "Intel Alder Lake-S SMBus Controller";
+            d["PCI\\VEN_8086&DEV_7AA4"] = "Intel Alder Lake-S SPI Controller";
+            d["PCI\\VEN_8086&DEV_7AE8"] = "Intel Alder Lake-S Management Engine (MEI)";
+            d["PCI\\VEN_8086&DEV_51A3"] = "Intel Alder/Raptor Lake-P SMBus Controller";
+            d["PCI\\VEN_8086&DEV_51A4"] = "Intel Alder/Raptor Lake-P SPI Controller";
+            d["PCI\\VEN_8086&DEV_51E0"] = "Intel Management Engine Interface (Laptop)";
+            d["PCI\\VEN_8086&DEV_51E8"] = "Intel Serial IO I2C Host Controller #0 (Laptop)";
+            d["PCI\\VEN_8086&DEV_51E9"] = "Intel Serial IO I2C Host Controller #1 (Laptop)";
+            d["PCI\\VEN_8086&DEV_464F"] = "Intel GNA Scoring Accelerator (Gen 12 AI)";
+            d["PCI\\VEN_8086&DEV_A74F"] = "Intel GNA Scoring Accelerator (Gen 13/14 AI)";
+            d["PCI\\VEN_8086&DEV_7E4C"] = "Intel GNA Scoring Accelerator (Core Ultra)";
+            d["PCI\\VEN_8086&DEV_7E70"] = "Intel AI Boost NPU (Core Ultra)";
+            d["PCI\\VEN_8086&DEV_467F"] = "Intel Volume Management Device (VMD NVMe Gen 12)";
+            d["PCI\\VEN_8086&DEV_A77F"] = "Intel Volume Management Device (VMD NVMe Gen 13/14)";
+            d["PCI\\VEN_8086&DEV_9A0B"] = "Intel Volume Management Device (VMD NVMe Gen 11)";
+            d["PCI\\VEN_8086&DEV_461D"] = "Intel Dynamic Tuning / Innovation Platform Framework";
+            d["PCI\\VEN_8086&DEV_A71D"] = "Intel Dynamic Tuning Processor Participant (Gen 13/14)";
+            d["PCI\\VEN_8086&DEV_43A3"] = "Intel 500 Series SMBus Controller";
+            d["PCI\\VEN_8086&DEV_43A4"] = "Intel 500 Series SPI Controller";
+            d["PCI\\VEN_8086&DEV_43E0"] = "Intel 500 Series Management Engine (MEI)";
+            d["PCI\\VEN_8086&DEV_06A3"] = "Intel 400 Series SMBus Controller";
+            d["PCI\\VEN_8086&DEV_06E0"] = "Intel 400 Series Management Engine (MEI)";
+            d["PCI\\VEN_8086&DEV_A323"] = "Intel 300 Series SMBus Controller";
+            d["PCI\\VEN_8086&DEV_A360"] = "Intel 300 Series Management Engine (MEI)";
+            d["PCI\\VEN_8086&DEV_2723"] = "Intel Wi-Fi 6 AX200 160MHz";
+            d["PCI\\VEN_8086&DEV_2725"] = "Intel Wi-Fi 6E AX210 160MHz";
+            d["PCI\\VEN_8086&DEV_51F0"] = "Intel Wi-Fi 6E AX211 160MHz";
+            d["PCI\\VEN_8086&DEV_7A70"] = "Intel Wi-Fi 6E AX211 (700 Series CNVi)";
+            d["PCI\\VEN_8086&DEV_7AF0"] = "Intel Wi-Fi 6E AX211 (Alder Lake CNVi)";
+            d["ACPI\\VEN_INTC&DEV_1070"] = "Intel Serial IO GPIO Host Controller (INTC1070)";
+            d["ACPI\\VEN_INTC&DEV_1085"] = "Intel Serial IO GPIO Host Controller (INTC1085)";
+            d["ACPI\\VEN_INTC&DEV_1055"] = "Intel Serial IO GPIO Host Controller (INTC1055)";
+            d["ACPI\\VEN_INTC&DEV_1056"] = "Intel Serial IO GPIO Host Controller (INTC1056)";
+            d["ACPI\\VEN_INTC&DEV_1040"] = "Intel Dynamic Tuning Manager (DPTF)";
+            d["ACPI\\VEN_INTC&DEV_10A0"] = "Intel HID Event Filter Driver";
+
+            // AMD Ryzen AM4 / AM5 Chipset, PSP, SMBus, GPIO
+            d["PCI\\VEN_1022&DEV_1486"] = "AMD PSP 11.0 Device (Platform Security Processor)";
+            d["PCI\\VEN_1022&DEV_1456"] = "AMD PSP 3.0 Device (Platform Security Processor)";
+            d["PCI\\VEN_1022&DEV_15DF"] = "AMD PSP 10.0 Device (Ryzen APU)";
+            d["PCI\\VEN_1022&DEV_1649"] = "AMD PSP Security Device (AM5 / Ryzen 7000+)";
+            d["PCI\\VEN_1022&DEV_790B"] = "AMD FCH SMBus Controller";
+            d["PCI\\VEN_1022&DEV_1502"] = "AMD Ryzen AI NPU Accelerator";
+            d["ACPI\\VEN_AMDI&DEV_0030"] = "AMD GPIO Controller (AM4 / AM5)";
+            d["ACPI\\VEN_AMDI&DEV_0010"] = "AMD I2C Controller";
+            d["ACPI\\VEN_AMDI&DEV_0204"] = "AMD 3D V-Cache Performance Optimizer";
+
+            // Realtek / MediaTek / Qualcomm LAN, Wi-Fi, Card Reader & OEM Laptop
+            d["PCI\\VEN_10EC&DEV_8168"] = "Realtek PCIe GbE 1Gbps LAN Controller";
+            d["PCI\\VEN_10EC&DEV_8125"] = "Realtek Gaming 2.5GbE LAN Controller";
+            d["PCI\\VEN_10EC&DEV_B852"] = "Realtek RTL8852BE Wi-Fi 6 PCIe Adapter";
+            d["PCI\\VEN_10EC&DEV_C852"] = "Realtek RTL8852CE Wi-Fi 6E PCIe Adapter";
+            d["PCI\\VEN_10EC&DEV_8852"] = "Realtek RTL8852AE Wi-Fi 6 PCIe Adapter";
+            d["PCI\\VEN_10EC&DEV_522A"] = "Realtek RTS522A PCIe SD Card Reader";
+            d["PCI\\VEN_10EC&DEV_525A"] = "Realtek RTS525A PCIe SD Card Reader";
+            d["PCI\\VEN_14C3&DEV_7961"] = "MediaTek Wi-Fi 6 MT7921 Wireless LAN";
+            d["PCI\\VEN_14C3&DEV_0608"] = "AMD RZ608 (MediaTek MT7921K) Wi-Fi 6E";
+            d["PCI\\VEN_14C3&DEV_7922"] = "MediaTek Wi-Fi 6E MT7922 (RZ616) Wireless LAN";
+            d["ACPI\\VEN_ASUS&DEV_2018"] = "ASUS System Control Interface v3 (Hotkeys)";
+            d["ACPI\\VEN_LEN&DEV_0068"] = "Lenovo Power & Battery Management Driver";
+            return d;
+        }
+
         private MissingDeviceItem CreateMissingDeviceFromId(string name, string rawHwId, uint errorCode)
         {
             var item = new MissingDeviceItem();
-            item.Name = string.IsNullOrEmpty(name) ? "Thiết bị không xác định" : name;
+            string baseName = string.IsNullOrEmpty(name) ? "Thiết bị không xác định" : name;
             item.HardwareID = rawHwId ?? "";
             item.CleanHwId = ExtractCleanHwId(item.HardwareID);
             if (string.IsNullOrEmpty(item.CleanHwId)) item.CleanHwId = item.HardwareID;
+
+            // Tra cứu từ điển phần cứng Offline nếu Windows chỉ báo tên chung chung
+            string knownDesc;
+            if (KnownHardwareIds.TryGetValue(item.CleanHwId, out knownDesc))
+            {
+                string nLow = baseName.ToLower();
+                if (nLow.Contains("pci device") || nLow.Contains("unknown") || nLow.Contains("không xác định") ||
+                    nLow.Contains("base system") || nLow.Contains("simple communications") ||
+                    nLow.Contains("encryption") || nLow.Contains("network controller") || nLow == "sm bus controller")
+                {
+                    baseName = string.Format("{0} [{1}]", baseName, knownDesc);
+                }
+            }
+
+            item.Name = baseName;
             item.ErrorCode = errorCode;
             item.ErrorDescription = GetErrorCodeDescription(errorCode);
             item.VendorName = DetectVendorName(item.CleanHwId);
@@ -1792,6 +1985,7 @@ namespace DriverChecker
             if (upper.Contains("VEN_10EC") || upper.Contains("VID_0BDA")) return "Realtek";
             if (upper.Contains("VEN_1B21")) return "ASMedia";
             if (upper.Contains("VEN_14E4")) return "Broadcom";
+            if (upper.Contains("VEN_14C3") || upper.Contains("VID_0E8D")) return "MediaTek";
             if (upper.Contains("VEN_168C")) return "Qualcomm Atheros";
             if (upper.Contains("VEN_1043") || upper.Contains("ASUS")) return "ASUS";
             if (upper.Contains("VEN_1458")) return "Gigabyte";
@@ -1959,69 +2153,854 @@ namespace DriverChecker
         }
 
         // ================================================================
-        //  TRANG 4: SAO LƯU TÙY CHỌN & KHÔI PHỤC DRIVER (OFFLINE)
+        //  TRANG 4: DRIVER MÁY IN (QUÉT LAN, DANH MỤC OFFLINE & PRINTBRM)
+        // ================================================================
+        private void BuildPrinterPage(Panel page)
+        {
+            // --- 1. KHUNG TRÊN: MÁY IN ĐANG KẾT NỐI & QUÉT MẠNG LAN ---
+            Panel pnlTop = new Panel();
+            pnlTop.Dock = DockStyle.Top;
+            pnlTop.Height = 238;
+            pnlTop.BackColor = CardBg;
+            pnlTop.Padding = new Padding(16, 10, 16, 8);
+            pnlTop.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (var pen = new Pen(CardBorder, 1))
+                    e.Graphics.DrawLine(pen, 0, pnlTop.Height - 1, pnlTop.Width, pnlTop.Height - 1);
+            };
+
+            Label lblPrnTitle = new Label();
+            lblPrnTitle.Text = "Nhận diện Máy in Windows & Dò tìm Máy in Mạng LAN (IP / Wi-Fi)";
+            lblPrnTitle.Font = new Font("Segoe UI", 11f, FontStyle.Bold);
+            lblPrnTitle.ForeColor = TextPrimary;
+            lblPrnTitle.Location = new Point(14, 8);
+            lblPrnTitle.AutoSize = true;
+
+            btnScanPrinters = CreateButton("Quét máy in Windows", PrimaryColor, true);
+            btnScanPrinters.Location = new Point(14, 36);
+            btnScanPrinters.Size = new Size(165, 32);
+            btnScanPrinters.Click += async delegate(object s, EventArgs e) { await ScanPrintersAsync(); };
+
+            btnScanLanPrinters = CreateButton("Quét cổng mạng LAN (IP)", Color.FromArgb(14, 116, 144), true);
+            btnScanLanPrinters.Location = new Point(186, 36);
+            btnScanLanPrinters.Size = new Size(190, 32);
+            btnScanLanPrinters.Click += async delegate(object s, EventArgs e) { await ScanLanPrintersAsync(); };
+
+            Button btnOpenWinPrinters = new Button();
+            btnOpenWinPrinters.Text = "Mở Cài đặt Máy in";
+            btnOpenWinPrinters.Location = new Point(383, 36);
+            btnOpenWinPrinters.Size = new Size(145, 32);
+            btnOpenWinPrinters.FlatStyle = FlatStyle.Flat;
+            btnOpenWinPrinters.FlatAppearance.BorderColor = CardBorder;
+            btnOpenWinPrinters.Font = new Font("Segoe UI", 9f);
+            btnOpenWinPrinters.Cursor = Cursors.Hand;
+            btnOpenWinPrinters.Click += delegate(object s, EventArgs e)
+            {
+                try { Process.Start("control.exe", "printers"); } catch { }
+            };
+
+            Button btnResetSpooler = new Button();
+            btnResetSpooler.Text = "Sửa lỗi kẹt lệnh in (Spooler)";
+            btnResetSpooler.Location = new Point(535, 36);
+            btnResetSpooler.Size = new Size(195, 32);
+            btnResetSpooler.FlatStyle = FlatStyle.Flat;
+            btnResetSpooler.FlatAppearance.BorderColor = Color.FromArgb(234, 88, 12);
+            btnResetSpooler.ForeColor = Color.FromArgb(194, 65, 12);
+            btnResetSpooler.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            btnResetSpooler.Cursor = Cursors.Hand;
+            btnResetSpooler.Click += async delegate(object s, EventArgs e) { await ResetPrintSpoolerAsync(); };
+
+            lvPrinters = new ListView();
+            lvPrinters.Location = new Point(14, 75);
+            lvPrinters.Size = new Size(pnlTop.Width - 28, 152);
+            lvPrinters.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            lvPrinters.View = View.Details;
+            lvPrinters.FullRowSelect = true;
+            lvPrinters.GridLines = true;
+            lvPrinters.Font = new Font("Segoe UI", 9f);
+            lvPrinters.BackColor = Color.White;
+            lvPrinters.BorderStyle = BorderStyle.FixedSingle;
+            lvPrinters.MultiSelect = false;
+
+            lvPrinters.Columns.Add("Tên máy in / Thiết bị", 225);
+            lvPrinters.Columns.Add("Trạng thái", 115);
+            lvPrinters.Columns.Add("Driver đang cài", 205);
+            lvPrinters.Columns.Add("Cổng / Địa chỉ IP", 190);
+            lvPrinters.Columns.Add("Loại kết nối", 110);
+            lvPrinters.Columns.Add("Khuyến nghị", 160);
+
+            lvPrinters.SelectedIndexChanged += delegate(object s, EventArgs e)
+            {
+                if (lvPrinters.SelectedItems.Count > 0)
+                {
+                    var pItem = lvPrinters.SelectedItems[0].Tag as PrinterDeviceItem;
+                    if (pItem != null && !string.IsNullOrEmpty(pItem.SuggestedModel))
+                    {
+                        txtPrinterSearch.Text = pItem.SuggestedModel;
+                    }
+                }
+            };
+
+            pnlTop.Controls.Add(lblPrnTitle);
+            pnlTop.Controls.Add(btnScanPrinters);
+            pnlTop.Controls.Add(btnScanLanPrinters);
+            pnlTop.Controls.Add(btnOpenWinPrinters);
+            pnlTop.Controls.Add(btnResetSpooler);
+            pnlTop.Controls.Add(lvPrinters);
+
+            // --- 2. KHUNG DƯỚI: SAO LƯU & KHÔI PHỤC MÁY IN WINDOWS (PRINTBRM) ---
+            Panel pnlBtm = new Panel();
+            pnlBtm.Dock = DockStyle.Bottom;
+            pnlBtm.Height = 96;
+            pnlBtm.BackColor = Color.FromArgb(241, 245, 249);
+            pnlBtm.Padding = new Padding(16, 8, 16, 8);
+            pnlBtm.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (var pen = new Pen(CardBorder, 1))
+                    e.Graphics.DrawLine(pen, 0, 0, pnlBtm.Width, 0);
+            };
+
+            Label lblBrmTitle = new Label();
+            lblBrmTitle.Text = "Sao lưu & Khôi phục toàn bộ Máy in Windows (PrintBRM: Lưu trọn gói Driver, Cổng IP LAN & Hàng đợi in):";
+            lblBrmTitle.Font = new Font("Segoe UI", 9.2f, FontStyle.Bold);
+            lblBrmTitle.ForeColor = Color.FromArgb(22, 163, 74);
+            lblBrmTitle.Location = new Point(14, 8);
+            lblBrmTitle.AutoSize = true;
+
+            btnExportPrinterBrm = CreateButton("Sao lưu cấu hình Máy in (.printerExport)", PrimaryColor, true);
+            btnExportPrinterBrm.Location = new Point(14, 34);
+            btnExportPrinterBrm.Size = new Size(275, 32);
+            btnExportPrinterBrm.Click += async delegate(object s, EventArgs e) { await ExportPrintersBrmAsync(); };
+
+            btnImportPrinterBrm = CreateButton("Khôi phục từ file (.printerExport)", Color.FromArgb(22, 163, 74), true);
+            btnImportPrinterBrm.Location = new Point(298, 34);
+            btnImportPrinterBrm.Size = new Size(250, 32);
+            btnImportPrinterBrm.Click += async delegate(object s, EventArgs e) { await ImportPrintersBrmAsync(); };
+
+            lblPrinterStatus = new Label();
+            lblPrinterStatus.Text = "Mẹo: Gõ tên hoặc model máy in (vd: 2900, 2321, 1020, L3250, Xprinter...) vào ô bên trên để lấy link tải ngay không cần nhớ mã.";
+            lblPrinterStatus.Location = new Point(14, 72);
+            lblPrinterStatus.AutoSize = true;
+            lblPrinterStatus.Font = new Font("Segoe UI", 8.8f);
+            lblPrinterStatus.ForeColor = TextSecondary;
+            lblPrinterStatus.UseMnemonic = false;
+
+            prgPrinter = new ProgressBar();
+            prgPrinter.Size = new Size(210, 16);
+            prgPrinter.Anchor = AnchorStyles.Right | AnchorStyles.Bottom;
+            prgPrinter.Location = new Point(pnlBtm.Width - 230, 72);
+            prgPrinter.Visible = false;
+            pnlBtm.Resize += delegate(object s, EventArgs e) { prgPrinter.Location = new Point(pnlBtm.Width - 230, 72); };
+
+            pnlBtm.Controls.Add(lblBrmTitle);
+            pnlBtm.Controls.Add(btnExportPrinterBrm);
+            pnlBtm.Controls.Add(btnImportPrinterBrm);
+            pnlBtm.Controls.Add(lblPrinterStatus);
+            pnlBtm.Controls.Add(prgPrinter);
+
+            // --- 3. KHUNG GIỮA: KHO TRA CỨU NHANH DRIVER MÁY IN VĂN PHÒNG (OFFLINE CATALOG) ---
+            Panel pnlCenter = new Panel();
+            pnlCenter.Dock = DockStyle.Fill;
+            pnlCenter.BackColor = BgColor;
+            pnlCenter.Padding = new Padding(14, 8, 14, 8);
+
+            Panel catHeader = new Panel();
+            catHeader.Dock = DockStyle.Top;
+            catHeader.Height = 68;
+            catHeader.BackColor = BgColor;
+
+            Label lblCatTitle = new Label();
+            lblCatTitle.Text = "Tìm Driver theo Model Máy in (Danh mục tích hợp sẵn Offline - Canon, Brother, HP, Epson, Ricoh, Xprinter)";
+            lblCatTitle.Font = new Font("Segoe UI", 10.2f, FontStyle.Bold);
+            lblCatTitle.ForeColor = TextPrimary;
+            lblCatTitle.Location = new Point(2, 4);
+            lblCatTitle.AutoSize = true;
+
+            Label lblSearchPrn = new Label();
+            lblSearchPrn.Text = "Gõ tên / Model:";
+            lblSearchPrn.Location = new Point(2, 36);
+            lblSearchPrn.AutoSize = true;
+            lblSearchPrn.Font = new Font("Segoe UI", 9f);
+            lblSearchPrn.ForeColor = TextSecondary;
+
+            txtPrinterSearch = new TextBox();
+            txtPrinterSearch.Font = new Font("Segoe UI", 9.5f);
+            txtPrinterSearch.Location = new Point(104, 32);
+            txtPrinterSearch.Size = new Size(270, 28);
+            txtPrinterSearch.TextChanged += delegate(object s, EventArgs e)
+            {
+                PopulatePrinterCatalog(txtPrinterSearch.Text.Trim());
+            };
+
+            btnDownloadPrinterDrv = CreateButton("Mở trang Tải Driver chuẩn Hãng", Color.FromArgb(220, 38, 38), true);
+            btnDownloadPrinterDrv.Location = new Point(384, 30);
+            btnDownloadPrinterDrv.Size = new Size(230, 32);
+            btnDownloadPrinterDrv.Click += delegate(object s, EventArgs e)
+            {
+                OpenSelectedPrinterCatalogUrl(false);
+            };
+
+            btnGooglePrinterDrv = new Button();
+            btnGooglePrinterDrv.Text = "Tìm Google theo Model";
+            btnGooglePrinterDrv.Location = new Point(622, 30);
+            btnGooglePrinterDrv.Size = new Size(170, 32);
+            btnGooglePrinterDrv.FlatStyle = FlatStyle.Flat;
+            btnGooglePrinterDrv.FlatAppearance.BorderColor = PrimaryColor;
+            btnGooglePrinterDrv.ForeColor = PrimaryColor;
+            btnGooglePrinterDrv.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            btnGooglePrinterDrv.Cursor = Cursors.Hand;
+            btnGooglePrinterDrv.Click += delegate(object s, EventArgs e)
+            {
+                OpenSelectedPrinterCatalogUrl(true);
+            };
+
+            Button btnClearPrnSearch = new Button();
+            btnClearPrnSearch.Text = "Hiện tất cả";
+            btnClearPrnSearch.Location = new Point(800, 30);
+            btnClearPrnSearch.Size = new Size(95, 32);
+            btnClearPrnSearch.FlatStyle = FlatStyle.Flat;
+            btnClearPrnSearch.FlatAppearance.BorderColor = CardBorder;
+            btnClearPrnSearch.Font = new Font("Segoe UI", 8.8f);
+            btnClearPrnSearch.Cursor = Cursors.Hand;
+            btnClearPrnSearch.Click += delegate(object s, EventArgs e) { txtPrinterSearch.Text = ""; };
+
+            catHeader.Controls.Add(lblCatTitle);
+            catHeader.Controls.Add(lblSearchPrn);
+            catHeader.Controls.Add(txtPrinterSearch);
+            catHeader.Controls.Add(btnDownloadPrinterDrv);
+            catHeader.Controls.Add(btnGooglePrinterDrv);
+            catHeader.Controls.Add(btnClearPrnSearch);
+
+            lvPrinterCatalog = new ListView();
+            lvPrinterCatalog.Dock = DockStyle.Fill;
+            lvPrinterCatalog.View = View.Details;
+            lvPrinterCatalog.FullRowSelect = true;
+            lvPrinterCatalog.GridLines = true;
+            lvPrinterCatalog.Font = new Font("Segoe UI", 9.1f);
+            lvPrinterCatalog.BackColor = CardBg;
+            lvPrinterCatalog.BorderStyle = BorderStyle.FixedSingle;
+            lvPrinterCatalog.MultiSelect = false;
+
+            lvPrinterCatalog.Columns.Add("Hãng", 90);
+            lvPrinterCatalog.Columns.Add("Model máy in phổ biến", 205);
+            lvPrinterCatalog.Columns.Add("Phân loại", 145);
+            lvPrinterCatalog.Columns.Add("Tương thích", 130);
+            lvPrinterCatalog.Columns.Add("Ghi chú kỹ thuật cài đặt", 365);
+
+            lvPrinterCatalog.DoubleClick += delegate(object s, EventArgs e)
+            {
+                OpenSelectedPrinterCatalogUrl(false);
+            };
+
+            pnlCenter.Controls.Add(lvPrinterCatalog);
+            pnlCenter.Controls.Add(catHeader);
+
+            InitPrinterCatalog();
+            PopulatePrinterCatalog("");
+
+            page.Controls.Add(pnlCenter);
+            page.Controls.Add(pnlBtm);
+            page.Controls.Add(pnlTop);
+        }
+
+        private void InitPrinterCatalog()
+        {
+            printerCatalogList.Clear();
+            // Canon
+            printerCatalogList.Add(new PrinterCatalogEntry("Canon", "Canon Laser Shot LBP 2900", "Laser đen trắng USB", "Win 7/10/11 (x64/x86)", "https://vn.canon/vi/support/0100278201", "Huyền thoại văn phòng - Chọn bản CAPT Printer Driver R1.50 V3.30 64-bit"));
+            printerCatalogList.Add(new PrinterCatalogEntry("Canon", "Canon Laser Shot LBP 3300", "Laser 2 mặt tự động", "Win 7/10/11 (x64)", "https://vn.canon/vi/support/0100276401", "Dùng bộ cài Canon CAPT R1.50 V3.30 x64, cắm cáp USB sau khi cài"));
+            printerCatalogList.Add(new PrinterCatalogEntry("Canon", "Canon imageCLASS LBP 6030 / 6030w", "Laser nhỏ gọn / Wi-Fi", "Win 10/11 (x64)", "https://vn.canon/vi/support/0100595001", "Dùng chuẩn UFR II LT Printer Driver, cài nhanh qua USB hoặc Wi-Fi"));
+            printerCatalogList.Add(new PrinterCatalogEntry("Canon", "Canon imageCLASS LBP 6230dn", "Laser 2 mặt + Mạng LAN", "Win 10/11 (x64)", "https://vn.canon/vi/support/0100595201", "Hỗ trợ in qua cổng mạng LAN RJ45 (UFR II LT Driver)"));
+            printerCatalogList.Add(new PrinterCatalogEntry("Canon", "Canon imageCLASS LBP 223dw / 226dw", "Laser tốc độ cao Wi-Fi", "Win 10/11 (x64)", "https://vn.canon/vi/support/0101048002", "Chuẩn Generic Plus UFR II Driver mới nhất của Canon"));
+            printerCatalogList.Add(new PrinterCatalogEntry("Canon", "Canon imageCLASS MF241d / MF244dw", "Đa năng In-Scan-Copy", "Win 10/11 (x64)", "https://vn.canon/vi/support/0100772001", "Tải gói MFDrivers (UFR II + ScanGear) để dùng cả Scan và In"));
+            printerCatalogList.Add(new PrinterCatalogEntry("Canon", "Canon imageCLASS MF3010", "Đa năng nhỏ gọn", "Win 7/10/11 (x64)", "https://vn.canon/vi/support/0100376602", "Bao gồm cả trình điều khiển In và Máy quét (Scanner)"));
+            printerCatalogList.Add(new PrinterCatalogEntry("Canon", "Canon PIXMA G1010 / G2010 / G3010", "Phun màu tiếp mực ngoài", "Win 10/11 (x64)", "https://vn.canon/vi/support/0100993701", "Dòng máy in phun màu thông dụng cho văn phòng & gia đình"));
+            printerCatalogList.Add(new PrinterCatalogEntry("Canon", "Canon SELPHY CP1300 / CP1500", "Máy in ảnh nhiệt Wi-Fi", "Win 10/11 (x64)", "https://vn.canon/vi/support/0100909601", "Cài SELPHY Photo Layout hoặc driver chuẩn Canon CP"));
+
+            // Brother
+            printerCatalogList.Add(new PrinterCatalogEntry("Brother", "Brother HL-L2321D", "Laser 2 mặt siêu bền", "Win 7/10/11 (x64)", "https://support.brother.com/g/b/downloadtop.aspx?c=vn&lang=en&prod=hll2321d_as", "Chọn Full Driver & Software Package để cài đủ tính năng in 2 mặt"));
+            printerCatalogList.Add(new PrinterCatalogEntry("Brother", "Brother HL-L2361DN / HL-L2366DW", "Laser 2 mặt + LAN/Wi-Fi", "Win 10/11 (x64)", "https://support.brother.com/g/b/downloadtop.aspx?c=vn&lang=en&prod=hll2366dw_as", "Tự động dò IP mạng LAN/Wi-Fi khi chạy Full Driver Package"));
+            printerCatalogList.Add(new PrinterCatalogEntry("Brother", "Brother DCP-L2520D", "Đa năng In 2 mặt-Scan-Copy", "Win 10/11 (x64)", "https://support.brother.com/g/b/downloadtop.aspx?c=vn&lang=en&prod=dcpl2520d_as", "Kèm phần mềm Brother iPrint&Scan tiện lợi"));
+            printerCatalogList.Add(new PrinterCatalogEntry("Brother", "Brother MFC-L2701D / MFC-L2701DW", "Đa năng có khay ADF", "Win 10/11 (x64)", "https://support.brother.com/g/b/downloadtop.aspx?c=vn&lang=en&prod=mfcl2701dw_as", "Hỗ trợ quét tài liệu tự động ADF nhiều trang & in Wi-Fi"));
+            printerCatalogList.Add(new PrinterCatalogEntry("Brother", "Brother DCP-B7535DW / HL-B2080DW", "Toner Box thế hệ mới", "Win 10/11 (x64)", "https://support.brother.com/g/b/downloadtop.aspx?c=vn&lang=en&prod=dcpb7535dw_as", "Dòng mực hộp giá rẻ phổ biến tại doanh nghiệp vừa và nhỏ"));
+            printerCatalogList.Add(new PrinterCatalogEntry("Brother", "Brother DCP-T520W / DCP-T720DW", "Phun màu bình mực lớn", "Win 10/11 (x64)", "https://support.brother.com/g/b/downloadtop.aspx?c=vn&lang=en&prod=dcpt720dw_as", "In màu không dây Wi-Fi Direct & khay nạp bản gốc tự động"));
+
+            // HP
+            printerCatalogList.Add(new PrinterCatalogEntry("HP", "HP LaserJet 1020 / 1018 / 1022", "Laser đen trắng cổ điển", "Win 7/10/11 (x64)", "https://support.hp.com/vn-en/drivers/hp-laserjet-1020-printer-series/439423", "Bản Hostbased Plug and Play chính thức dùng chung được cho Win 10/11"));
+            printerCatalogList.Add(new PrinterCatalogEntry("HP", "HP LaserJet Pro P1102 / P1102w", "Laser nhỏ gọn quốc dân", "Win 7/10/11 (x64)", "https://support.hp.com/vn-en/drivers/hp-laserjet-pro-p1102-printer-series/4110394", "Tắt Smart Install trên máy nếu bị nhận nhầm thành ổ đĩa CD ảo"));
+            printerCatalogList.Add(new PrinterCatalogEntry("HP", "HP LaserJet Pro M12a / M12w", "Laser mini văn phòng", "Win 10/11 (x64)", "https://support.hp.com/vn-en/drivers/hp-laserjet-pro-m12-printer-series/9365410", "Cài bản Full Solution để nhận USB nhanh nhất"));
+            printerCatalogList.Add(new PrinterCatalogEntry("HP", "HP Laser 107a / 107w / MFP 135a / 135w", "Laser đời mới (Dòng HP-Samsung)", "Win 10/11 (x64)", "https://support.hp.com/vn-en/drivers/hp-laser-100-printer-series/24494339", "Cài độc lập file Basic Driver không cần đăng nhập HP Smart"));
+            printerCatalogList.Add(new PrinterCatalogEntry("HP", "HP LaserJet Pro M402d / M402dn / M404dn", "Laser doanh nghiệp công suất lớn", "Win 10/11 (x64)", "https://support.hp.com/vn-en/drivers/hp-laserjet-pro-m404-m405-series/19203824", "Khuyên dùng HP Universal Print Driver PCL6 cho mạng LAN ổn định"));
+            printerCatalogList.Add(new PrinterCatalogEntry("HP", "HP LaserJet Pro M211d / M211dw / M236dw", "Laser 2 mặt tốc độ cao", "Win 10/11 (x64)", "https://support.hp.com/vn-en/drivers/hp-laserjet-m207-m212-printer-series/30208764", "Chọn gói Offline/Basic Driver tránh bắt buộc tạo tài khoản HP+"));
+
+            // Epson
+            printerCatalogList.Add(new PrinterCatalogEntry("Epson", "Epson EcoTank L3110 / L3150", "Phun màu đa năng In-Scan", "Win 7/10/11 (x64)", "https://www.epson.com.vn/Support/Printers/All-In-One/L-Series/Epson-L3110/s/SPT_C11CG87501", "Tải riêng Printer Driver và Epson Scan 2"));
+            printerCatalogList.Add(new PrinterCatalogEntry("Epson", "Epson EcoTank L3210 / L3250", "Phun màu quốc dân đời mới", "Win 10/11 (x64)", "https://www.epson.com.vn/Support/Printers/All-In-One/L-Series/Epson-L3250/s/SPT_C11CJ67503", "L3250 có hỗ trợ Wi-Fi Direct cấu hình cực nhanh"));
+            printerCatalogList.Add(new PrinterCatalogEntry("Epson", "Epson L805 / EcoTank L8050", "In ảnh 6 màu chuyên nghiệp", "Win 10/11 (x64)", "https://www.epson.com.vn/Support/Printers/Single-Function-Inkjet-Printers/L-Series/Epson-L8050/s/SPT_C11CK37501", "Chuyên in ảnh thẻ, thiệp cưới, PVC chuẩn màu"));
+            printerCatalogList.Add(new PrinterCatalogEntry("Epson", "Epson LQ-310", "Máy in kim hóa đơn 3 liên", "Win 7/10/11 (x64)", "https://www.epson.com.vn/Support/Printers/Dot-Matrix-Printers/LQ-Series/Epson-LQ-310/s/SPT_C11CC25301", "Chuyên in phiếu thu chi, hóa đơn kế toán giấy carbon"));
+
+            // Ricoh & Xprinter (In đơn TMĐT Shopee/TikTok & Hóa đơn POS)
+            printerCatalogList.Add(new PrinterCatalogEntry("Ricoh", "Ricoh SP 210 / SP 220Nw / SP 230DNw", "Laser văn phòng tiết kiệm", "Win 10/11 (x64)", "https://support.ricoh.com/bb/html/dr_ut_e/ra/model/p_i/p_i.htm", "Chọn DDST hoặc PCL6 Driver tương ứng model"));
+            printerCatalogList.Add(new PrinterCatalogEntry("Xprinter", "Xprinter XP-58 / XP-80 / Q200 / N160II", "Máy in bill tính tiền K58/K80", "Win 7/10/11 (x64)", "https://www.xprintertech.com/pos-printer-driver", "Chọn Xprinter Driver V7.77 (chọn khổ XP-58C hoặc XP-80C có cắt giấy)"));
+            printerCatalogList.Add(new PrinterCatalogEntry("Xprinter", "Xprinter XP-350B / XP-420B / DT108B", "Máy in tem mã vạch & Đơn TMĐT", "Win 7/10/11 (x64)", "https://www.xprintertech.com/label-printer-driver", "Chuyên in đơn Shopee, TikTok Shop, Giao Hàng Nhanh khổ A6 (100x150mm)"));
+        }
+
+        private void PopulatePrinterCatalog(string keyword)
+        {
+            lvPrinterCatalog.BeginUpdate();
+            lvPrinterCatalog.Items.Clear();
+            string kw = (keyword ?? "").ToLower();
+
+            foreach (var entry in printerCatalogList)
+            {
+                if (!string.IsNullOrEmpty(kw))
+                {
+                    bool matched = entry.Brand.ToLower().Contains(kw) ||
+                                   entry.Model.ToLower().Contains(kw) ||
+                                   entry.TypeDesc.ToLower().Contains(kw) ||
+                                   entry.Notes.ToLower().Contains(kw);
+                    if (!matched) continue;
+                }
+
+                var lvi = new ListViewItem(entry.Brand);
+                lvi.SubItems.Add(entry.Model);
+                lvi.SubItems.Add(entry.TypeDesc);
+                lvi.SubItems.Add(entry.SupportOs);
+                lvi.SubItems.Add(entry.Notes);
+                lvi.Tag = entry;
+                lvPrinterCatalog.Items.Add(lvi);
+            }
+            lvPrinterCatalog.EndUpdate();
+        }
+
+        private void OpenSelectedPrinterCatalogUrl(bool forceGoogle)
+        {
+            PrinterCatalogEntry selected = null;
+            if (lvPrinterCatalog.SelectedItems.Count > 0)
+            {
+                selected = lvPrinterCatalog.SelectedItems[0].Tag as PrinterCatalogEntry;
+            }
+
+            if (selected != null && !forceGoogle)
+            {
+                try { Process.Start(selected.OfficialUrl); } catch { }
+                return;
+            }
+
+            string queryModel = (selected != null) ? selected.Model : txtPrinterSearch.Text.Trim();
+            if (string.IsNullOrEmpty(queryModel) && lvPrinters.SelectedItems.Count > 0)
+            {
+                var p = lvPrinters.SelectedItems[0].Tag as PrinterDeviceItem;
+                if (p != null) queryModel = p.Name;
+            }
+
+            if (string.IsNullOrEmpty(queryModel))
+            {
+                MessageBox.Show("Vui lòng chọn một dòng máy in trong danh sách hoặc gõ tên model máy in vào ô tìm kiếm!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            string gUrl = "https://www.google.com/search?q=" + Uri.EscapeDataString(queryModel + " driver download windows 10 11 64bit");
+            try { Process.Start(gUrl); } catch { }
+        }
+
+        private async Task ScanPrintersAsync()
+        {
+            SafeInvoke(delegate()
+            {
+                btnScanPrinters.Enabled = false;
+                lblPrinterStatus.Text = "Đang quét danh sách máy in trên Windows...";
+            });
+
+            var found = new List<PrinterDeviceItem>();
+
+            await Task.Run(new Action(delegate()
+            {
+                try
+                {
+                    // Đọc bảng ánh xạ cổng TCP/IP sang địa chỉ IP thật
+                    var portIpMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    try
+                    {
+                        using (var portSearcher = new ManagementObjectSearcher("SELECT Name, HostAddress FROM Win32_TCPIPPrinterPort"))
+                        {
+                            foreach (ManagementObject pObj in portSearcher.Get())
+                            {
+                                string pName = (pObj["Name"] ?? "").ToString().Trim();
+                                string host = (pObj["HostAddress"] ?? "").ToString().Trim();
+                                if (!string.IsNullOrEmpty(pName) && !string.IsNullOrEmpty(host))
+                                    portIpMap[pName] = host;
+                            }
+                        }
+                    }
+                    catch { }
+
+                    using (var searcher = new ManagementObjectSearcher("SELECT Name, DriverName, PortName, WorkOffline, PrinterStatus, Network, Local FROM Win32_Printer"))
+                    {
+                        foreach (ManagementObject obj in searcher.Get())
+                        {
+                            string name = (obj["Name"] ?? "").ToString().Trim();
+                            if (string.IsNullOrEmpty(name)) continue;
+
+                            string drv = (obj["DriverName"] ?? "").ToString().Trim();
+                            string port = (obj["PortName"] ?? "").ToString().Trim();
+                            bool offline = obj["WorkOffline"] != null && Convert.ToBoolean(obj["WorkOffline"]);
+                            int status = obj["PrinterStatus"] != null ? Convert.ToInt32(obj["PrinterStatus"]) : 3;
+
+                            string ipAddr;
+                            string portDisplay = port;
+                            if (portIpMap.TryGetValue(port, out ipAddr) && !port.Contains(ipAddr))
+                            {
+                                portDisplay = string.Format("{0} ({1})", port, ipAddr);
+                            }
+
+                            string connType = "Ảo / Hệ thống";
+                            string pUpper = port.ToUpper();
+                            if (pUpper.StartsWith("USB")) connType = "Cáp USB";
+                            else if (pUpper.StartsWith("IP_") || portIpMap.ContainsKey(port) || pUpper.Contains("192.168.") || pUpper.Contains("10.")) connType = "Mạng LAN (TCP/IP)";
+                            else if (pUpper.StartsWith("WSD") || pUpper.Contains("IPP")) connType = "Mạng WSD / Wi-Fi";
+                            else if (pUpper.StartsWith("\\\\")) connType = "Chia sẻ nội bộ";
+
+                            string statusStr = offline ? "Đang Offline" : (status == 4 ? "Đang in..." : "Hoạt động tốt");
+                            string suggest = "";
+                            string nLow = name.ToLower();
+                            if (nLow.Contains("canon") || nLow.Contains("lbp") || nLow.Contains("selphy") || nLow.Contains("mf")) suggest = "Canon";
+                            else if (nLow.Contains("brother") || nLow.Contains("hl-") || nLow.Contains("dcp-") || nLow.Contains("mfc-")) suggest = "Brother";
+                            else if (nLow.Contains("hp") || nLow.Contains("laserjet")) suggest = "HP";
+                            else if (nLow.Contains("epson")) suggest = "Epson";
+                            else if (nLow.Contains("xprinter") || nLow.Contains("xp-") || nLow.Contains("pos")) suggest = "Xprinter";
+                            else if (nLow.Contains("ricoh")) suggest = "Ricoh";
+
+                            var item = new PrinterDeviceItem();
+                            item.Name = name;
+                            item.StatusText = statusStr;
+                            item.DriverName = drv;
+                            item.PortInfo = portDisplay;
+                            item.ConnectionType = connType;
+                            item.SuggestedModel = suggest;
+                            item.IsNetworkDiscovered = false;
+                            found.Add(item);
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Logger.Log("Lỗi quét máy in: " + ex.Message);
+                }
+            }));
+
+            SafeInvoke(delegate()
+            {
+                printerDeviceList = found;
+                RenderPrinterDevices();
+                btnScanPrinters.Enabled = true;
+                lblPrinterStatus.Text = string.Format("Đã nhận diện {0} máy in trong Windows. Bấm \"Quét cổng mạng LAN\" nếu muốn dò máy in IP trong văn phòng.", found.Count);
+            });
+        }
+
+        private void RenderPrinterDevices()
+        {
+            lvPrinters.BeginUpdate();
+            lvPrinters.Items.Clear();
+            foreach (var p in printerDeviceList)
+            {
+                var lvi = new ListViewItem(p.Name);
+                lvi.SubItems.Add(p.StatusText);
+                lvi.SubItems.Add(p.DriverName);
+                lvi.SubItems.Add(p.PortInfo);
+                lvi.SubItems.Add(p.ConnectionType);
+                lvi.SubItems.Add(string.IsNullOrEmpty(p.SuggestedModel) ? "Sẵn sàng" : "Tra cứu hãng " + p.SuggestedModel);
+                lvi.Tag = p;
+
+                if (p.IsNetworkDiscovered)
+                {
+                    lvi.ForeColor = Color.FromArgb(14, 116, 144);
+                    lvi.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+                }
+                else if (p.StatusText.Contains("Offline"))
+                {
+                    lvi.ForeColor = Color.FromArgb(180, 83, 9);
+                }
+                else
+                {
+                    lvi.ForeColor = TextPrimary;
+                }
+                lvPrinters.Items.Add(lvi);
+            }
+            lvPrinters.EndUpdate();
+        }
+
+        private async Task ScanLanPrintersAsync()
+        {
+            btnScanLanPrinters.Enabled = false;
+            prgPrinter.Visible = true;
+            prgPrinter.Style = ProgressBarStyle.Marquee;
+            lblPrinterStatus.Text = "Đang dò tìm các máy in mạng LAN qua cổng 9100 (JetDirect RAW) & 631 (IPP)...";
+
+            string localPrefix = "";
+            string selfIp = "";
+            try
+            {
+                foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback || ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
+                    string desc = (ni.Description ?? "").ToLower();
+                    if (desc.Contains("virtual") || desc.Contains("vmware") || desc.Contains("vpn") || desc.Contains("tap-") || desc.Contains("wintun")) continue;
+
+                    foreach (UnicastIPAddressInformation ip in ni.GetIPProperties().UnicastAddresses)
+                    {
+                        if (ip.Address.AddressFamily == AddressFamily.InterNetwork)
+                        {
+                            string s = ip.Address.ToString();
+                            string[] parts = s.Split('.');
+                            if (parts.Length == 4 && (parts[0] == "192" || parts[0] == "10" || parts[0] == "172"))
+                            {
+                                selfIp = s;
+                                localPrefix = parts[0] + "." + parts[1] + "." + parts[2] + ".";
+                                break;
+                            }
+                        }
+                    }
+                    if (!string.IsNullOrEmpty(localPrefix)) break;
+                }
+            }
+            catch { }
+
+            if (string.IsNullOrEmpty(localPrefix))
+            {
+                prgPrinter.Visible = false;
+                btnScanLanPrinters.Enabled = true;
+                MessageBox.Show("Không xác định được dải mạng LAN IPv4 hiện tại. Vui lòng kiểm tra kết nối dây mạng hoặc Wi-Fi!", "Thông báo");
+                return;
+            }
+
+            var lanFound = new List<PrinterDeviceItem>();
+            await Task.Run(new Action(delegate()
+            {
+                var syncObj = new object();
+                Parallel.For(1, 255, new ParallelOptions { MaxDegreeOfParallelism = 48 }, delegate(int lastOctet)
+                {
+                    string targetIp = localPrefix + lastOctet;
+                    if (targetIp == selfIp) return;
+
+                    bool open9100 = CheckTcpPortOpen(targetIp, 9100, 320);
+                    bool open631 = !open9100 && CheckTcpPortOpen(targetIp, 631, 320);
+
+                    if (open9100 || open631)
+                    {
+                        string hostLabel = "Máy in mạng LAN phát hiện";
+                        try
+                        {
+                            var he = Dns.GetHostEntry(targetIp);
+                            if (he != null && !string.IsNullOrEmpty(he.HostName) && he.HostName != targetIp)
+                                hostLabel = "Máy in LAN (" + he.HostName + ")";
+                        }
+                        catch { }
+
+                        var pItem = new PrinterDeviceItem();
+                        pItem.Name = hostLabel;
+                        pItem.StatusText = "Trực tuyến (LAN)";
+                        pItem.DriverName = open9100 ? "Cổng in RAW 9100 sẵn sàng" : "Cổng in IPP 631 sẵn sàng";
+                        pItem.PortInfo = targetIp + (open9100 ? ":9100" : ":631");
+                        pItem.ConnectionType = "Phát hiện qua LAN";
+                        pItem.SuggestedModel = "";
+                        pItem.IsNetworkDiscovered = true;
+
+                        lock (syncObj)
+                        {
+                            lanFound.Add(pItem);
+                        }
+                    }
+                });
+            }));
+
+            // Giữ các máy in Windows và gộp thêm máy in LAN mới dò được
+            printerDeviceList.RemoveAll(delegate(PrinterDeviceItem x) { return x.IsNetworkDiscovered; });
+            foreach (var lf in lanFound)
+            {
+                printerDeviceList.Insert(0, lf);
+            }
+            RenderPrinterDevices();
+
+            prgPrinter.Visible = false;
+            btnScanLanPrinters.Enabled = true;
+            lblPrinterStatus.Text = string.Format("Quét dải {0}0/24 hoàn tất: Phát hiện {1} thiết bị mở cổng máy in trên mạng LAN.", localPrefix, lanFound.Count);
+
+            if (lanFound.Count == 0)
+            {
+                MessageBox.Show(string.Format("Đã quét toàn bộ dải mạng {0}1 - {0}254 nhưng không thấy máy in nào mở cổng 9100/631.", localPrefix),
+                    "Kết quả quét mạng LAN", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        }
+
+        private static bool CheckTcpPortOpen(string ip, int port, int timeoutMs)
+        {
+            try
+            {
+                using (var client = new TcpClient())
+                {
+                    var ar = client.BeginConnect(ip, port, null, null);
+                    bool signaled = ar.AsyncWaitHandle.WaitOne(timeoutMs, false);
+                    if (!signaled) return false;
+                    client.EndConnect(ar);
+                    return true;
+                }
+            }
+            catch { return false; }
+        }
+
+        private async Task ResetPrintSpoolerAsync()
+        {
+            if (MessageBox.Show("Thao tác này sẽ khởi động lại dịch vụ Print Spooler và xóa sạch các lệnh in đang bị kẹt/treo.\nBạn có muốn thực hiện ngay không?",
+                "Sửa lỗi kẹt lệnh in", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+
+            lblPrinterStatus.Text = "Đang dọn hàng đợi in bị kẹt và khởi động lại Print Spooler...";
+            prgPrinter.Visible = true;
+            prgPrinter.Style = ProgressBarStyle.Marquee;
+
+            bool ok = await Task.Run(new Func<bool>(delegate()
+            {
+                try
+                {
+                    RunHiddenCmd("net", "stop spooler");
+                    string spoolDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "spool\\PRINTERS");
+                    if (Directory.Exists(spoolDir))
+                    {
+                        foreach (string f in Directory.GetFiles(spoolDir))
+                        {
+                            try { File.Delete(f); } catch { }
+                        }
+                    }
+                    RunHiddenCmd("net", "start spooler");
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    Logger.Log("Lỗi Reset Spooler: " + ex.Message);
+                    return false;
+                }
+            }));
+
+            prgPrinter.Visible = false;
+            lblPrinterStatus.Text = ok ? "Đã dọn sạch lệnh in bị kẹt và khởi động lại dịch vụ Print Spooler thành công!" : "Không thể khởi động lại Print Spooler.";
+            MessageBox.Show(lblPrinterStatus.Text, "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            await ScanPrintersAsync();
+        }
+
+        private static int RunHiddenCmd(string exe, string args)
+        {
+            var psi = new ProcessStartInfo(exe, args);
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            var p = Process.Start(psi);
+            p.WaitForExit();
+            return p.ExitCode;
+        }
+
+        private static string GetPrintBrmExePath()
+        {
+            string p1 = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "spool\\tools\\PrintBrm.exe");
+            if (File.Exists(p1)) return p1;
+            string p2 = "C:\\Windows\\System32\\spool\\tools\\PrintBrm.exe";
+            if (File.Exists(p2)) return p2;
+            return "";
+        }
+
+        private async Task ExportPrintersBrmAsync()
+        {
+            string brmPath = GetPrintBrmExePath();
+            if (string.IsNullOrEmpty(brmPath))
+            {
+                MessageBox.Show("Không tìm thấy công cụ PrintBrm.exe của Windows trên hệ thống này!", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            using (var sfd = new SaveFileDialog())
+            {
+                sfd.Title = "Lưu file sao lưu cấu hình Máy in Windows";
+                sfd.Filter = "Printer Migration Backup (*.printerExport)|*.printerExport";
+                sfd.FileName = string.Format("PrinterBackup_{0}_{1:yyyyMMdd}.printerExport", Environment.MachineName, DateTime.Now);
+                if (sfd.ShowDialog() != DialogResult.OK) return;
+
+                string targetFile = sfd.FileName;
+                if (File.Exists(targetFile))
+                {
+                    try { File.Delete(targetFile); } catch { }
+                }
+
+                btnExportPrinterBrm.Enabled = false;
+                prgPrinter.Visible = true;
+                prgPrinter.Style = ProgressBarStyle.Marquee;
+                lblPrinterStatus.Text = "Đang đóng gói toàn bộ Driver, Cổng IP & Cấu hình máy in qua PrintBRM...";
+
+                int code = await Task.Run(new Func<int>(delegate()
+                {
+                    try
+                    {
+                        return RunHiddenCmd(brmPath, string.Format("-B -F \"{0}\"", targetFile));
+                    }
+                    catch { return -1; }
+                }));
+
+                prgPrinter.Visible = false;
+                btnExportPrinterBrm.Enabled = true;
+
+                if (code == 0 && File.Exists(targetFile))
+                {
+                    lblPrinterStatus.Text = "Đã sao lưu toàn bộ cấu hình máy in ra file: " + targetFile;
+                    MessageBox.Show("Đã sao lưu toàn bộ cấu hình máy in, driver và cổng mạng thành công!\nFile lưu tại:\n" + targetFile,
+                        "Thành công", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                else
+                {
+                    lblPrinterStatus.Text = "Sao lưu cấu hình máy in không thành công.";
+                    MessageBox.Show("Quá trình xuất file .printerExport gặp lỗi (Mã: " + code + ").", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }
+        }
+
+        private async Task ImportPrintersBrmAsync()
+        {
+            string brmPath = GetPrintBrmExePath();
+            if (string.IsNullOrEmpty(brmPath))
+            {
+                MessageBox.Show("Không tìm thấy công cụ PrintBrm.exe của Windows!", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+
+            using (var ofd = new OpenFileDialog())
+            {
+                ofd.Title = "Chọn file sao lưu máy in (.printerExport) để khôi phục";
+                ofd.Filter = "Printer Migration Backup (*.printerExport)|*.printerExport|All Files (*.*)|*.*";
+                if (ofd.ShowDialog() != DialogResult.OK) return;
+
+                string srcFile = ofd.FileName;
+                btnImportPrinterBrm.Enabled = false;
+                prgPrinter.Visible = true;
+                prgPrinter.Style = ProgressBarStyle.Marquee;
+                lblPrinterStatus.Text = "Đang khôi phục Driver máy in, hàng đợi & cổng in vào Windows...";
+
+                int code = await Task.Run(new Func<int>(delegate()
+                {
+                    try
+                    {
+                        return RunHiddenCmd(brmPath, string.Format("-R -F \"{0}\" -O FORCE", srcFile));
+                    }
+                    catch { return -1; }
+                }));
+
+                prgPrinter.Visible = false;
+                btnImportPrinterBrm.Enabled = true;
+
+                if (code == 0)
+                {
+                    lblPrinterStatus.Text = "Đã khôi phục cấu hình máy in thành công!";
+                    MessageBox.Show("Khôi phục toàn bộ cấu hình máy in thành công!", "Thành công", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    await ScanPrintersAsync();
+                }
+                else
+                {
+                    lblPrinterStatus.Text = "Khôi phục máy in gặp lỗi hoặc một số gói cần kiểm tra lại.";
+                    MessageBox.Show("Quá trình khôi phục hoàn tất với mã cảnh báo: " + code + ". Đang làm mới danh sách máy in.", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    await ScanPrintersAsync();
+                }
+            }
+        }
+
+        // ================================================================
+        //  TRANG 5: QUẢN LÝ DRIVER STORE, SAO LƯU (.ZIP) & DỌN DẸP RÁC DRIVER
         // ================================================================
         private void BuildBackupPage(Panel page)
         {
             Panel topBar = new Panel();
             topBar.Dock = DockStyle.Top;
-            topBar.Height = 110;
+            topBar.Height = 114;
             topBar.BackColor = CardBg;
             topBar.Padding = new Padding(16, 10, 16, 8);
+            topBar.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (var pen = new Pen(CardBorder, 1))
+                    e.Graphics.DrawLine(pen, 0, topBar.Height - 1, topBar.Width, topBar.Height - 1);
+            };
 
-            // Row 1: Thư mục lưu
+            // Row 1: Thư mục lưu + Tùy chọn Nén ZIP + Bộ lọc nhanh + Tổng dung lượng
             Label lblPath = new Label();
-            lblPath.Text = "Thư mục lưu ra USB:";
+            lblPath.Text = "Lưu vào:";
             lblPath.Location = new Point(12, 12);
             lblPath.AutoSize = true;
             lblPath.Font = new Font("Segoe UI", 9.2f, FontStyle.Bold);
             lblPath.ForeColor = TextPrimary;
 
             txtBackupPath = new TextBox();
-            txtBackupPath.Font = new Font("Segoe UI", 9.5f);
-            txtBackupPath.Location = new Point(160, 8);
-            txtBackupPath.Size = new Size(540, 28);
+            txtBackupPath.Font = new Font("Segoe UI", 9.3f);
+            txtBackupPath.Location = new Point(78, 8);
+            txtBackupPath.Size = new Size(340, 28);
             txtBackupPath.Text = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "DriverBackup");
 
             Button btnBrowseBk = new Button();
-            btnBrowseBk.Text = "...";
-            btnBrowseBk.Location = new Point(706, 7);
-            btnBrowseBk.Size = new Size(36, 28);
+            btnBrowseBk.Text = "Chọn...";
+            btnBrowseBk.Location = new Point(424, 7);
+            btnBrowseBk.Size = new Size(62, 28);
+            btnBrowseBk.FlatStyle = FlatStyle.Flat;
+            btnBrowseBk.FlatAppearance.BorderColor = CardBorder;
+            btnBrowseBk.Cursor = Cursors.Hand;
             btnBrowseBk.Click += delegate(object s, EventArgs e)
             {
                 using (var fbd = new FolderBrowserDialog())
                     if (fbd.ShowDialog() == DialogResult.OK) txtBackupPath.Text = fbd.SelectedPath;
             };
 
+            chkZipBackup = new CheckBox();
+            chkZipBackup.Text = "Nén thành file .ZIP";
+            chkZipBackup.Checked = true;
+            chkZipBackup.Location = new Point(496, 10);
+            chkZipBackup.AutoSize = true;
+            chkZipBackup.Font = new Font("Segoe UI", 9.2f, FontStyle.Bold);
+            chkZipBackup.ForeColor = PrimaryColor;
+            chkZipBackup.Cursor = Cursors.Hand;
+
+            txtFilterBackup = new TextBox();
+            txtFilterBackup.Font = new Font("Segoe UI", 9f);
+            txtFilterBackup.Location = new Point(645, 8);
+            txtFilterBackup.Size = new Size(140, 28);
+            txtFilterBackup.TextChanged += delegate(object s, EventArgs e)
+            {
+                PopulateBackupDriverList(txtFilterBackup.Text.Trim());
+            };
+
             lblBackupCount = new Label();
-            lblBackupCount.Text = "Đang quét danh sách driver trên máy...";
-            lblBackupCount.Location = new Point(752, 12);
+            lblBackupCount.Text = "Đang quét Driver Store...";
+            lblBackupCount.Location = new Point(794, 12);
             lblBackupCount.AutoSize = true;
-            lblBackupCount.Font = new Font("Segoe UI", 9f);
-            lblBackupCount.ForeColor = TextSecondary;
+            lblBackupCount.Font = new Font("Segoe UI", 8.8f, FontStyle.Bold);
+            lblBackupCount.ForeColor = TextPrimary;
+            lblBackupCount.UseMnemonic = false;
 
             topBar.Controls.Add(lblPath);
             topBar.Controls.Add(txtBackupPath);
             topBar.Controls.Add(btnBrowseBk);
+            topBar.Controls.Add(chkZipBackup);
+            topBar.Controls.Add(txtFilterBackup);
             topBar.Controls.Add(lblBackupCount);
 
-            // Row 2: Các nút hành động
+            // Row 2: Thanh công cụ Sao lưu, Lọc thông minh & Xóa dọn Driver thừa
             Panel rowBtns = new Panel();
             rowBtns.Location = new Point(12, 48);
-            rowBtns.Size = new Size(920, 52);
+            rowBtns.Size = new Size(945, 52);
 
-            btnStartBackup = CreateButton("Sao lưu Driver đã chọn", PrimaryColor, true);
+            btnStartBackup = CreateButton("Sao lưu đã chọn", PrimaryColor, true);
             btnStartBackup.Location = new Point(0, 8);
-            btnStartBackup.Size = new Size(210, 36);
+            btnStartBackup.Size = new Size(150, 36);
             btnStartBackup.Click += async delegate(object s, EventArgs e) { await BackupSelectedDriversAsync(); };
 
             btnSelectEssentialBk = new Button();
-            btnSelectEssentialBk.Text = "Chỉ chọn Driver thiết yếu";
-            btnSelectEssentialBk.Location = new Point(220, 8);
-            btnSelectEssentialBk.Size = new Size(200, 36);
+            btnSelectEssentialBk.Text = "Đề xuất (Thiết yếu)";
+            btnSelectEssentialBk.Location = new Point(156, 8);
+            btnSelectEssentialBk.Size = new Size(145, 36);
             btnSelectEssentialBk.FlatStyle = FlatStyle.Flat;
-            btnSelectEssentialBk.FlatAppearance.BorderColor = CardBorder;
-            btnSelectEssentialBk.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            btnSelectEssentialBk.FlatAppearance.BorderColor = PrimaryColor;
+            btnSelectEssentialBk.Font = new Font("Segoe UI", 8.9f, FontStyle.Bold);
             btnSelectEssentialBk.ForeColor = PrimaryColor;
             btnSelectEssentialBk.Cursor = Cursors.Hand;
             btnSelectEssentialBk.Click += delegate(object s, EventArgs e)
@@ -2034,13 +3013,50 @@ namespace DriverChecker
                 UpdateBackupCountLabel();
             };
 
+            btnSelectInUseBk = new Button();
+            btnSelectInUseBk.Text = "Đang dùng";
+            btnSelectInUseBk.Location = new Point(307, 8);
+            btnSelectInUseBk.Size = new Size(92, 36);
+            btnSelectInUseBk.FlatStyle = FlatStyle.Flat;
+            btnSelectInUseBk.FlatAppearance.BorderColor = CardBorder;
+            btnSelectInUseBk.Font = new Font("Segoe UI", 8.9f);
+            btnSelectInUseBk.Cursor = Cursors.Hand;
+            btnSelectInUseBk.Click += delegate(object s, EventArgs e)
+            {
+                foreach (ListViewItem item in lvBackupDrivers.Items)
+                {
+                    var drv = item.Tag as OemDriverItem;
+                    item.Checked = (drv != null && drv.IsInUse);
+                }
+                UpdateBackupCountLabel();
+            };
+
+            btnSelectUnusedBk = new Button();
+            btnSelectUnusedBk.Text = "Chọn bản cũ / Không dùng";
+            btnSelectUnusedBk.Location = new Point(405, 8);
+            btnSelectUnusedBk.Size = new Size(172, 36);
+            btnSelectUnusedBk.FlatStyle = FlatStyle.Flat;
+            btnSelectUnusedBk.FlatAppearance.BorderColor = Color.FromArgb(234, 88, 12);
+            btnSelectUnusedBk.ForeColor = Color.FromArgb(194, 65, 12);
+            btnSelectUnusedBk.Font = new Font("Segoe UI", 8.9f, FontStyle.Bold);
+            btnSelectUnusedBk.Cursor = Cursors.Hand;
+            btnSelectUnusedBk.Click += delegate(object s, EventArgs e)
+            {
+                foreach (ListViewItem item in lvBackupDrivers.Items)
+                {
+                    var drv = item.Tag as OemDriverItem;
+                    item.Checked = (drv != null && !drv.IsInUse);
+                }
+                UpdateBackupCountLabel();
+            };
+
             btnSelectAllBk = new Button();
             btnSelectAllBk.Text = "Chọn hết";
-            btnSelectAllBk.Location = new Point(430, 8);
-            btnSelectAllBk.Size = new Size(85, 36);
+            btnSelectAllBk.Location = new Point(583, 8);
+            btnSelectAllBk.Size = new Size(76, 36);
             btnSelectAllBk.FlatStyle = FlatStyle.Flat;
             btnSelectAllBk.FlatAppearance.BorderColor = CardBorder;
-            btnSelectAllBk.Font = new Font("Segoe UI", 9f);
+            btnSelectAllBk.Font = new Font("Segoe UI", 8.9f);
             btnSelectAllBk.Cursor = Cursors.Hand;
             btnSelectAllBk.Click += delegate(object s, EventArgs e)
             {
@@ -2050,11 +3066,11 @@ namespace DriverChecker
 
             btnDeselectBk = new Button();
             btnDeselectBk.Text = "Bỏ chọn";
-            btnDeselectBk.Location = new Point(522, 8);
-            btnDeselectBk.Size = new Size(85, 36);
+            btnDeselectBk.Location = new Point(665, 8);
+            btnDeselectBk.Size = new Size(74, 36);
             btnDeselectBk.FlatStyle = FlatStyle.Flat;
             btnDeselectBk.FlatAppearance.BorderColor = CardBorder;
-            btnDeselectBk.Font = new Font("Segoe UI", 9f);
+            btnDeselectBk.Font = new Font("Segoe UI", 8.9f);
             btnDeselectBk.Cursor = Cursors.Hand;
             btnDeselectBk.Click += delegate(object s, EventArgs e)
             {
@@ -2062,20 +3078,39 @@ namespace DriverChecker
                 UpdateBackupCountLabel();
             };
 
+            btnDeleteDrivers = CreateButton("Xóa Driver đã chọn", Color.FromArgb(220, 38, 38), true);
+            btnDeleteDrivers.Location = new Point(745, 8);
+            btnDeleteDrivers.Size = new Size(148, 36);
+            btnDeleteDrivers.Click += async delegate(object s, EventArgs e) { await DeleteSelectedDriversAsync(); };
+
+            btnRefreshStore = new Button();
+            btnRefreshStore.Text = "Quét";
+            btnRefreshStore.Location = new Point(899, 8);
+            btnRefreshStore.Size = new Size(46, 36);
+            btnRefreshStore.FlatStyle = FlatStyle.Flat;
+            btnRefreshStore.FlatAppearance.BorderColor = CardBorder;
+            btnRefreshStore.Font = new Font("Segoe UI", 8.5f);
+            btnRefreshStore.Cursor = Cursors.Hand;
+            btnRefreshStore.Click += async delegate(object s, EventArgs e) { await LoadOemDriversAsync(); };
+
             rowBtns.Controls.Add(btnStartBackup);
             rowBtns.Controls.Add(btnSelectEssentialBk);
+            rowBtns.Controls.Add(btnSelectInUseBk);
+            rowBtns.Controls.Add(btnSelectUnusedBk);
             rowBtns.Controls.Add(btnSelectAllBk);
             rowBtns.Controls.Add(btnDeselectBk);
+            rowBtns.Controls.Add(btnDeleteDrivers);
+            rowBtns.Controls.Add(btnRefreshStore);
             topBar.Controls.Add(rowBtns);
 
-            // Bảng danh sách Driver OEM có checkbox
+            // Bảng danh sách toàn bộ gói trong Driver Store
             lvBackupDrivers = new ListView();
             lvBackupDrivers.Dock = DockStyle.Fill;
             lvBackupDrivers.View = View.Details;
             lvBackupDrivers.FullRowSelect = true;
             lvBackupDrivers.GridLines = true;
             lvBackupDrivers.CheckBoxes = true;
-            lvBackupDrivers.Font = new Font("Segoe UI", 9.2f);
+            lvBackupDrivers.Font = new Font("Segoe UI", 9.1f);
             lvBackupDrivers.BackColor = CardBg;
             lvBackupDrivers.BorderStyle = BorderStyle.None;
             lvBackupDrivers.ItemChecked += delegate(object s, ItemCheckedEventArgs e)
@@ -2083,15 +3118,16 @@ namespace DriverChecker
                 UpdateBackupCountLabel();
             };
 
-            lvBackupDrivers.Columns.Add("", 35, HorizontalAlignment.Center);
-            lvBackupDrivers.Columns.Add("Loại phần cứng", 150);
-            lvBackupDrivers.Columns.Add("Tên thiết bị", 270);
-            lvBackupDrivers.Columns.Add("Nhà sản xuất", 140);
-            lvBackupDrivers.Columns.Add("Gói INF", 100);
-            lvBackupDrivers.Columns.Add("Phiên bản", 125);
-            lvBackupDrivers.Columns.Add("Ngày phát hành", 100);
+            lvBackupDrivers.Columns.Add("", 32, HorizontalAlignment.Center);
+            lvBackupDrivers.Columns.Add("Trạng thái", 110);
+            lvBackupDrivers.Columns.Add("Loại phần cứng", 140);
+            lvBackupDrivers.Columns.Add("Tên thiết bị / Gói Driver", 230);
+            lvBackupDrivers.Columns.Add("Gói INF (Gốc)", 155);
+            lvBackupDrivers.Columns.Add("Nhà cung cấp", 125);
+            lvBackupDrivers.Columns.Add("Phiên bản / Ngày", 145);
+            lvBackupDrivers.Columns.Add("Dung lượng", 85, HorizontalAlignment.Right);
 
-            // Khung khôi phục driver bên dưới (Restore Bar)
+            // Khung khôi phục driver bên dưới (hỗ trợ cả Thư mục & File .ZIP)
             Panel btmRestore = new Panel();
             btmRestore.Dock = DockStyle.Bottom;
             btmRestore.Height = 110;
@@ -2104,56 +3140,81 @@ namespace DriverChecker
             };
 
             Label lblRsTitle = new Label();
-            lblRsTitle.Text = "Khôi phục Driver sau khi cài Win (100% Không cần kết nối mạng):";
-            lblRsTitle.Location = new Point(16, 12);
+            lblRsTitle.Text = "Khôi phục Driver sau khi cài Win (Hỗ trợ cả Thư mục hoặc File nén .ZIP - 100% Offline không cần mạng):";
+            lblRsTitle.Location = new Point(16, 10);
             lblRsTitle.AutoSize = true;
-            lblRsTitle.Font = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+            lblRsTitle.Font = new Font("Segoe UI", 9.3f, FontStyle.Bold);
             lblRsTitle.ForeColor = Color.FromArgb(22, 163, 74);
 
             Label lblRsPath = new Label();
-            lblRsPath.Text = "Thư mục trên USB:";
+            lblRsPath.Text = "Nguồn khôi phục:";
             lblRsPath.Location = new Point(16, 42);
             lblRsPath.AutoSize = true;
             lblRsPath.Font = new Font("Segoe UI", 9f);
             lblRsPath.ForeColor = TextSecondary;
 
             txtRestorePath = new TextBox();
-            txtRestorePath.Font = new Font("Segoe UI", 9.5f);
-            txtRestorePath.Location = new Point(140, 38);
-            txtRestorePath.Size = new Size(500, 28);
+            txtRestorePath.Font = new Font("Segoe UI", 9.3f);
+            txtRestorePath.Location = new Point(126, 38);
+            txtRestorePath.Size = new Size(415, 28);
 
-            Button btnBrowseRs = new Button();
-            btnBrowseRs.Text = "...";
-            btnBrowseRs.Location = new Point(646, 37);
-            btnBrowseRs.Size = new Size(36, 28);
-            btnBrowseRs.Click += delegate(object s, EventArgs e)
+            Button btnBrowseRsFolder = new Button();
+            btnBrowseRsFolder.Text = "Chọn Thư mục";
+            btnBrowseRsFolder.Location = new Point(547, 36);
+            btnBrowseRsFolder.Size = new Size(102, 30);
+            btnBrowseRsFolder.FlatStyle = FlatStyle.Flat;
+            btnBrowseRsFolder.FlatAppearance.BorderColor = CardBorder;
+            btnBrowseRsFolder.Font = new Font("Segoe UI", 8.8f);
+            btnBrowseRsFolder.Cursor = Cursors.Hand;
+            btnBrowseRsFolder.Click += delegate(object s, EventArgs e)
             {
                 using (var fbd = new FolderBrowserDialog())
                     if (fbd.ShowDialog() == DialogResult.OK) txtRestorePath.Text = fbd.SelectedPath;
             };
 
-            btnStartRestore = CreateButton("Bắt đầu khôi phục toàn bộ", Color.FromArgb(22, 163, 74), true);
-            btnStartRestore.Location = new Point(692, 36);
-            btnStartRestore.Size = new Size(220, 32);
+            Button btnBrowseRsZip = new Button();
+            btnBrowseRsZip.Text = "Chọn File .ZIP";
+            btnBrowseRsZip.Location = new Point(655, 36);
+            btnBrowseRsZip.Size = new Size(102, 30);
+            btnBrowseRsZip.FlatStyle = FlatStyle.Flat;
+            btnBrowseRsZip.FlatAppearance.BorderColor = PrimaryColor;
+            btnBrowseRsZip.ForeColor = PrimaryColor;
+            btnBrowseRsZip.Font = new Font("Segoe UI", 8.8f, FontStyle.Bold);
+            btnBrowseRsZip.Cursor = Cursors.Hand;
+            btnBrowseRsZip.Click += delegate(object s, EventArgs e)
+            {
+                using (var ofd = new OpenFileDialog())
+                {
+                    ofd.Title = "Chọn file nén sao lưu Driver (.zip)";
+                    ofd.Filter = "ZIP Driver Backup (*.zip)|*.zip";
+                    if (ofd.ShowDialog() == DialogResult.OK) txtRestorePath.Text = ofd.FileName;
+                }
+            };
+
+            btnStartRestore = CreateButton("Bắt đầu Khôi phục", Color.FromArgb(22, 163, 74), true);
+            btnStartRestore.Location = new Point(765, 35);
+            btnStartRestore.Size = new Size(180, 32);
             btnStartRestore.Click += async delegate(object s, EventArgs e) { await RestoreDriversAsync(); };
 
             lblBackupStatus = new Label();
-            lblBackupStatus.Text = "Sẵn sàng. Tích chọn các driver cần lưu rồi bấm \"Sao lưu Driver đã chọn\".";
+            lblBackupStatus.Text = "Mẹo: Tích \"Nén thành file .ZIP\" để lưu gọn thành 1 file duy nhất, hoặc bấm \"Chọn bản cũ / Không dùng\" để dọn sạch ổ C.";
             lblBackupStatus.Location = new Point(16, 76);
             lblBackupStatus.AutoSize = true;
             lblBackupStatus.ForeColor = TextSecondary;
+            lblBackupStatus.UseMnemonic = false;
 
             prgBackup = new ProgressBar();
-            prgBackup.Size = new Size(220, 16);
+            prgBackup.Size = new Size(210, 16);
             prgBackup.Anchor = AnchorStyles.Right | AnchorStyles.Bottom;
-            prgBackup.Location = new Point(btmRestore.Width - 240, 76);
+            prgBackup.Location = new Point(btmRestore.Width - 230, 76);
             prgBackup.Visible = false;
-            btmRestore.Resize += delegate(object s, EventArgs e) { prgBackup.Location = new Point(btmRestore.Width - 240, 76); };
+            btmRestore.Resize += delegate(object s, EventArgs e) { prgBackup.Location = new Point(btmRestore.Width - 230, 76); };
 
             btmRestore.Controls.Add(lblRsTitle);
             btmRestore.Controls.Add(lblRsPath);
             btmRestore.Controls.Add(txtRestorePath);
-            btmRestore.Controls.Add(btnBrowseRs);
+            btmRestore.Controls.Add(btnBrowseRsFolder);
+            btmRestore.Controls.Add(btnBrowseRsZip);
             btmRestore.Controls.Add(btnStartRestore);
             btmRestore.Controls.Add(lblBackupStatus);
             btmRestore.Controls.Add(prgBackup);
@@ -2163,11 +3224,49 @@ namespace DriverChecker
             page.Controls.Add(topBar);
         }
 
+        private static string FormatSizeBytes(long bytes)
+        {
+            if (bytes <= 0) return "-";
+            if (bytes < 1024) return bytes + " B";
+            if (bytes < 1024 * 1024) return string.Format("{0:0} KB", bytes / 1024.0);
+            if (bytes < 1024L * 1024L * 1024L) return string.Format("{0:0.1} MB", bytes / (1024.0 * 1024.0));
+            return string.Format("{0:0.2} GB", bytes / (1024.0 * 1024.0 * 1024.0));
+        }
+
+        private static long GetDriverStorePackageSize(string oemInfName)
+        {
+            try
+            {
+                using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey("SYSTEM\\DriverDatabase\\DriverInfFiles\\" + oemInfName))
+                {
+                    if (key == null) return 0;
+                    string repoFolder = (key.GetValue("Active") ?? "").ToString().Trim();
+                    if (string.IsNullOrEmpty(repoFolder))
+                    {
+                        string[] multi = key.GetValue("") as string[];
+                        if (multi != null && multi.Length > 0) repoFolder = multi[0];
+                    }
+                    if (string.IsNullOrEmpty(repoFolder)) return 0;
+
+                    string fullDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "DriverStore\\FileRepository\\" + repoFolder);
+                    if (!Directory.Exists(fullDir)) return 0;
+
+                    long sum = 0;
+                    foreach (string f in Directory.GetFiles(fullDir, "*", SearchOption.AllDirectories))
+                    {
+                        try { sum += new FileInfo(f).Length; } catch { }
+                    }
+                    return sum;
+                }
+            }
+            catch { return 0; }
+        }
+
         private async Task LoadOemDriversAsync()
         {
             SafeInvoke(delegate()
             {
-                lblBackupCount.Text = "Đang đọc danh sách driver OEM...";
+                lblBackupCount.Text = "Đang phân tích Driver Store...";
                 lvBackupDrivers.Items.Clear();
                 oemDriverList.Clear();
             });
@@ -2176,105 +3275,273 @@ namespace DriverChecker
             {
                 try
                 {
-                    var searcher = new ManagementObjectSearcher(
-                        "SELECT InfName, DeviceName, DeviceClass, Manufacturer, DriverVersion, DriverDate " +
-                        "FROM Win32_PnPSignedDriver WHERE InfName LIKE 'oem%.inf'");
-
-                    var seenInfs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-                    foreach (ManagementObject obj in searcher.Get())
+                    // 1. Lấy danh sách các gói oem#.inf ĐANG DÙNG thực tế trên thiết bị qua WMI
+                    var activeByInf = new Dictionary<string, OemDriverItem>(StringComparer.OrdinalIgnoreCase);
+                    try
                     {
-                        string inf = (obj["InfName"] ?? "").ToString().Trim();
-                        if (string.IsNullOrEmpty(inf) || seenInfs.Contains(inf)) continue;
-                        seenInfs.Add(inf);
+                        using (var searcher = new ManagementObjectSearcher(
+                            "SELECT InfName, DeviceName, DeviceClass, Manufacturer, DriverVersion, DriverDate " +
+                            "FROM Win32_PnPSignedDriver WHERE InfName LIKE 'oem%.inf'"))
+                        {
+                            foreach (ManagementObject obj in searcher.Get())
+                            {
+                                string inf = (obj["InfName"] ?? "").ToString().Trim();
+                                if (string.IsNullOrEmpty(inf) || activeByInf.ContainsKey(inf)) continue;
 
-                        string name = (obj["DeviceName"] ?? "").ToString().Trim();
-                        if (string.IsNullOrEmpty(name)) name = inf;
+                                string name = (obj["DeviceName"] ?? "").ToString().Trim();
+                                string devClass = (obj["DeviceClass"] ?? "").ToString().Trim().ToUpper();
+                                string cat = CategoryNames.ContainsKey(devClass) ? CategoryNames[devClass] : devClass;
+                                string mfr = (obj["Manufacturer"] ?? "").ToString().Trim();
+                                string rawDate = (obj["DriverDate"] ?? "").ToString();
+                                string dateStr = (rawDate.Length >= 8) ? (rawDate.Substring(0, 4) + "-" + rawDate.Substring(4, 2) + "-" + rawDate.Substring(6, 2)) : "";
 
-                        string devClass = (obj["DeviceClass"] ?? "").ToString().Trim().ToUpper();
-                        string cat = CategoryNames.ContainsKey(devClass) ? CategoryNames[devClass] : devClass;
-                        string mfr = (obj["Manufacturer"] ?? "").ToString().Trim();
+                                var act = new OemDriverItem();
+                                act.InfName = inf;
+                                act.DeviceName = name;
+                                act.Category = cat;
+                                act.Manufacturer = mfr;
+                                act.DriverVersion = (obj["DriverVersion"] ?? "").ToString().Trim();
+                                act.DriverDate = dateStr;
+                                act.IsInUse = true;
+                                activeByInf[inf] = act;
+                            }
+                        }
+                    }
+                    catch { }
 
-                        string rawDate = (obj["DriverDate"] ?? "").ToString();
-                        string dateStr = "Không rõ";
-                        if (rawDate.Length >= 8)
-                            dateStr = rawDate.Substring(0, 4) + "-" + rawDate.Substring(4, 2) + "-" + rawDate.Substring(6, 2);
+                    // 2. Đọc toàn bộ Driver Store (cả đang dùng & không dùng / bản cũ) qua pnputil /enum-drivers /format xml
+                    var allByInf = new Dictionary<string, OemDriverItem>(StringComparer.OrdinalIgnoreCase);
+                    try
+                    {
+                        var psi = new ProcessStartInfo("pnputil.exe", "/enum-drivers /format xml");
+                        psi.UseShellExecute = false;
+                        psi.RedirectStandardOutput = true;
+                        psi.StandardOutputEncoding = Encoding.UTF8;
+                        psi.CreateNoWindow = true;
+                        var p = Process.Start(psi);
+                        string xmlOut = p.StandardOutput.ReadToEnd();
+                        p.WaitForExit();
 
-                        // Nhận diện driver thiết yếu: Card màn hình, mạng, wifi, bluetooth, âm thanh, chipset
-                        string nLower = name.ToLower();
+                        int xmlIdx = xmlOut.IndexOf("<PnpUtil", StringComparison.OrdinalIgnoreCase);
+                        if (xmlIdx >= 0)
+                        {
+                            var doc = new XmlDocument();
+                            doc.LoadXml(xmlOut);
+                            XmlNodeList drvNodes = doc.SelectNodes("//Driver");
+                            if (drvNodes != null)
+                            {
+                                foreach (XmlNode node in drvNodes)
+                                {
+                                    string inf = (node.Attributes != null && node.Attributes["DriverName"] != null) ? node.Attributes["DriverName"].Value.Trim() : "";
+                                    if (string.IsNullOrEmpty(inf)) continue;
+
+                                    string orig = (node["OriginalName"] != null) ? node["OriginalName"].InnerText.Trim() : "";
+                                    string prov = (node["ProviderName"] != null) ? node["ProviderName"].InnerText.Trim() : "";
+                                    string cls = (node["ClassName"] != null) ? node["ClassName"].InnerText.Trim().ToUpper() : "";
+                                    string verRaw = (node["DriverVersion"] != null) ? node["DriverVersion"].InnerText.Trim() : "";
+
+                                    string dateStr = "";
+                                    string verStr = verRaw;
+                                    int sp = verRaw.IndexOf(' ');
+                                    if (sp > 0)
+                                    {
+                                        string dPart = verRaw.Substring(0, sp).Trim();
+                                        verStr = verRaw.Substring(sp + 1).Trim();
+                                        DateTime dt;
+                                        if (DateTime.TryParse(dPart, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out dt))
+                                            dateStr = dt.ToString("yyyy-MM-dd");
+                                        else
+                                            dateStr = dPart;
+                                    }
+
+                                    var item = new OemDriverItem();
+                                    item.InfName = inf;
+                                    item.OriginalInf = orig;
+                                    item.Manufacturer = prov;
+                                    item.Category = CategoryNames.ContainsKey(cls) ? CategoryNames[cls] : cls;
+                                    item.DriverVersion = verStr;
+                                    item.DriverDate = dateStr;
+
+                                    OemDriverItem actMatch;
+                                    if (activeByInf.TryGetValue(inf, out actMatch))
+                                    {
+                                        item.IsInUse = true;
+                                        item.DeviceName = !string.IsNullOrEmpty(actMatch.DeviceName) ? actMatch.DeviceName : orig;
+                                        if (!string.IsNullOrEmpty(actMatch.Category)) item.Category = actMatch.Category;
+                                    }
+                                    else
+                                    {
+                                        item.IsInUse = false;
+                                        item.DeviceName = !string.IsNullOrEmpty(orig) ? orig : inf;
+                                    }
+
+                                    allByInf[inf] = item;
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+
+                    // Đảm bảo không sót gói nào từ WMI nếu pnputil XML không hỗ trợ trên Windows đời cũ
+                    foreach (var kv in activeByInf)
+                    {
+                        if (!allByInf.ContainsKey(kv.Key))
+                            allByInf[kv.Key] = kv.Value;
+                    }
+
+                    // 3. Phân tích dung lượng thực tế, phát hiện Bản cũ trùng lặp & Driver thiết yếu
+                    var byOrigGroup = new Dictionary<string, List<OemDriverItem>>(StringComparer.OrdinalIgnoreCase);
+                    string[] essentialClasses = {
+                        "Card màn hình", "Card mạng & Wi-Fi", "Thiết bị âm thanh", "Kết nối Bluetooth",
+                        "Hệ thống & Chipset", "Bảo mật phần cứng", "Bộ điều khiển ổ đĩa", "Bộ điều khiển SCSI"
+                    };
+
+                    foreach (var item in allByInf.Values)
+                    {
+                        item.SizeBytes = GetDriverStorePackageSize(item.InfName);
+                        item.SizeText = FormatSizeBytes(item.SizeBytes);
+
+                        string nLower = (item.DeviceName + " " + item.OriginalInf).ToLower();
                         bool isVirtual = nLower.Contains("vpn") || nLower.Contains("tap-windows") ||
                                          nLower.Contains("vmware") || nLower.Contains("deskin") ||
                                          nLower.Contains("virtual") || nLower.Contains("vhid") ||
+                                         nLower.Contains("wintun") || nLower.Contains("wireguard") ||
                                          nLower.Contains("zuler");
 
-                        string[] essentialClasses = { "DISPLAY", "NET", "MEDIA", "BLUETOOTH", "SYSTEM", "SECURITYDEVICES", "HDC", "SCSIADAPTER" };
-                        bool isEssential = (!isVirtual) && essentialClasses.Contains(devClass);
+                        item.IsEssential = item.IsInUse && (!isVirtual) && essentialClasses.Contains(item.Category);
 
-                        var item = new OemDriverItem();
-                        item.InfName = inf;
-                        item.DeviceName = name;
-                        item.Category = cat;
-                        item.Manufacturer = mfr;
-                        item.DriverVersion = (obj["DriverVersion"] ?? "").ToString();
-                        item.DriverDate = dateStr;
-                        item.IsEssential = isEssential;
+                        if (!string.IsNullOrEmpty(item.OriginalInf))
+                        {
+                            string gKey = item.OriginalInf.ToLower() + "|" + item.Manufacturer.ToLower();
+                            List<OemDriverItem> grp;
+                            if (!byOrigGroup.TryGetValue(gKey, out grp))
+                            {
+                                grp = new List<OemDriverItem>();
+                                byOrigGroup[gKey] = grp;
+                            }
+                            grp.Add(item);
+                        }
+                    }
+
+                    foreach (var grp in byOrigGroup.Values)
+                    {
+                        if (grp.Count >= 2)
+                        {
+                            var sorted = grp.OrderByDescending(x => x.IsInUse)
+                                            .ThenByDescending(x => x.DriverDate)
+                                            .ThenByDescending(x => x.DriverVersion).ToList();
+                            for (int i = 1; i < sorted.Count; i++)
+                            {
+                                if (!sorted[i].IsInUse) sorted[i].IsOldDuplicate = true;
+                            }
+                        }
+                    }
+
+                    foreach (var item in allByInf.Values)
+                    {
+                        if (item.IsInUse) item.UsageStatus = "Đang dùng";
+                        else if (item.IsOldDuplicate) item.UsageStatus = "Bản cũ trùng";
+                        else item.UsageStatus = "Không dùng";
 
                         oemDriverList.Add(item);
                     }
                 }
                 catch (Exception ex)
                 {
-                    Logger.Log("Lỗi nạp danh sách OEM Driver: " + ex.Message);
+                    Logger.Log("Lỗi phân tích Driver Store: " + ex.Message);
                 }
             }));
 
-            oemDriverList = oemDriverList.OrderByDescending(d => d.IsEssential)
+            oemDriverList = oemDriverList.OrderByDescending(d => d.IsInUse)
+                                         .ThenByDescending(d => d.IsEssential)
                                          .ThenBy(d => d.Category)
                                          .ThenBy(d => d.DeviceName).ToList();
 
             SafeInvoke(delegate()
             {
-                lvBackupDrivers.BeginUpdate();
-                lvBackupDrivers.Items.Clear();
+                PopulateBackupDriverList(txtFilterBackup != null ? txtFilterBackup.Text.Trim() : "");
+                int inUseCnt = oemDriverList.Count(x => x.IsInUse);
+                int oldCnt = oemDriverList.Count(x => x.IsOldDuplicate);
+                int unusedCnt = oemDriverList.Count(x => !x.IsInUse && !x.IsOldDuplicate);
+                lblBackupStatus.Text = string.Format("Tìm thấy {0} gói trong Driver Store: {1} đang dùng, {2} bản cũ trùng lặp, {3} không dùng.",
+                    oemDriverList.Count, inUseCnt, oldCnt, unusedCnt);
+            });
+        }
 
-                foreach (var drv in oemDriverList)
+        private void PopulateBackupDriverList(string filter)
+        {
+            lvBackupDrivers.BeginUpdate();
+            lvBackupDrivers.Items.Clear();
+            string kw = (filter ?? "").ToLower();
+
+            foreach (var drv in oemDriverList)
+            {
+                if (!string.IsNullOrEmpty(kw))
                 {
-                    var lvi = new ListViewItem("");
-                    lvi.SubItems.Add(drv.Category);
-                    lvi.SubItems.Add(drv.DeviceName);
-                    lvi.SubItems.Add(drv.Manufacturer);
-                    lvi.SubItems.Add(drv.InfName);
-                    lvi.SubItems.Add(drv.DriverVersion);
-                    lvi.SubItems.Add(drv.DriverDate);
-                    lvi.Tag = drv;
-                    lvi.Checked = drv.IsEssential; // Tự động tích chọn driver thiết yếu
-
-                    if (drv.IsEssential)
-                    {
-                        lvi.ForeColor = Color.FromArgb(15, 23, 42);
-                        lvi.Font = new Font("Segoe UI", 9.2f, FontStyle.Bold);
-                    }
-                    else
-                    {
-                        lvi.ForeColor = Color.FromArgb(148, 163, 184);
-                    }
-
-                    lvBackupDrivers.Items.Add(lvi);
+                    bool matched = drv.DeviceName.ToLower().Contains(kw) ||
+                                   drv.InfName.ToLower().Contains(kw) ||
+                                   drv.OriginalInf.ToLower().Contains(kw) ||
+                                   drv.Category.ToLower().Contains(kw) ||
+                                   drv.Manufacturer.ToLower().Contains(kw) ||
+                                   drv.UsageStatus.ToLower().Contains(kw);
+                    if (!matched) continue;
                 }
 
-                lvBackupDrivers.EndUpdate();
-                UpdateBackupCountLabel();
-            });
+                string infDisplay = string.IsNullOrEmpty(drv.OriginalInf)
+                    ? drv.InfName
+                    : string.Format("{0} ({1})", drv.OriginalInf, drv.InfName);
+
+                string verDateDisplay = string.IsNullOrEmpty(drv.DriverDate)
+                    ? drv.DriverVersion
+                    : string.Format("{0} ({1})", drv.DriverVersion, drv.DriverDate);
+
+                var lvi = new ListViewItem("");
+                lvi.SubItems.Add(drv.UsageStatus);
+                lvi.SubItems.Add(drv.Category);
+                lvi.SubItems.Add(drv.DeviceName);
+                lvi.SubItems.Add(infDisplay);
+                lvi.SubItems.Add(drv.Manufacturer);
+                lvi.SubItems.Add(verDateDisplay);
+                lvi.SubItems.Add(drv.SizeText);
+                lvi.Tag = drv;
+                lvi.Checked = drv.IsEssential;
+
+                if (drv.IsInUse)
+                {
+                    lvi.ForeColor = drv.IsEssential ? TextPrimary : Color.FromArgb(51, 65, 85);
+                    if (drv.IsEssential) lvi.Font = new Font("Segoe UI", 9.1f, FontStyle.Bold);
+                }
+                else if (drv.IsOldDuplicate)
+                {
+                    lvi.ForeColor = Color.FromArgb(194, 65, 12);
+                }
+                else
+                {
+                    lvi.ForeColor = Color.FromArgb(100, 116, 139);
+                }
+
+                lvBackupDrivers.Items.Add(lvi);
+            }
+
+            lvBackupDrivers.EndUpdate();
+            UpdateBackupCountLabel();
         }
 
         private void UpdateBackupCountLabel()
         {
             int checkedCount = 0;
+            long totalBytes = 0;
             foreach (ListViewItem item in lvBackupDrivers.Items)
             {
-                if (item.Checked) checkedCount++;
+                if (item.Checked)
+                {
+                    checkedCount++;
+                    var drv = item.Tag as OemDriverItem;
+                    if (drv != null) totalBytes += drv.SizeBytes;
+                }
             }
-            lblBackupCount.Text = string.Format("Đã chọn: {0} / {1} gói driver", checkedCount, lvBackupDrivers.Items.Count);
+            lblBackupCount.Text = string.Format("Đã chọn: {0}/{1} gói ({2})",
+                checkedCount, lvBackupDrivers.Items.Count, FormatSizeBytes(totalBytes));
         }
 
         private async Task BackupSelectedDriversAsync()
@@ -2291,34 +3558,43 @@ namespace DriverChecker
 
             if (selected.Count == 0)
             {
-                MessageBox.Show("Vui lòng tích chọn ít nhất 1 driver để sao lưu!", "Thông báo");
+                MessageBox.Show("Vui lòng tích chọn ít nhất 1 gói driver để sao lưu!", "Thông báo");
                 return;
             }
 
             string path = txtBackupPath.Text.Trim();
             if (string.IsNullOrEmpty(path))
             {
-                MessageBox.Show("Vui lòng nhập đường dẫn thư mục lưu trữ!", "Thông báo");
+                MessageBox.Show("Vui lòng nhập đường dẫn lưu trữ!", "Thông báo");
                 return;
             }
 
+            bool compressZip = chkZipBackup != null && chkZipBackup.Checked;
             btnStartBackup.Enabled = false;
-            btnSelectEssentialBk.Enabled = false;
+            btnDeleteDrivers.Enabled = false;
             prgBackup.Visible = true;
-            prgBackup.Maximum = selected.Count;
+            prgBackup.Style = ProgressBarStyle.Blocks;
+            prgBackup.Maximum = selected.Count + (compressZip ? 1 : 0);
             prgBackup.Value = 0;
 
-            lblBackupStatus.Text = string.Format("Đang sao lưu {0} driver đã chọn ra USB...", selected.Count);
+            lblBackupStatus.Text = string.Format("Đang xuất {0} gói driver đã chọn...", selected.Count);
             lblBackupStatus.ForeColor = PrimaryColor;
 
             int success = 0;
             int failed = 0;
+            string finalSavedTarget = path;
 
             await Task.Run(new Action(delegate()
             {
+                string exportDir = path;
+                if (compressZip)
+                {
+                    exportDir = Path.Combine(Path.GetTempPath(), "DriverChecker_ZipExport_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                }
+
                 try
                 {
-                    if (!Directory.Exists(path)) Directory.CreateDirectory(path);
+                    if (!Directory.Exists(exportDir)) Directory.CreateDirectory(exportDir);
 
                     foreach (var drv in selected)
                     {
@@ -2330,7 +3606,7 @@ namespace DriverChecker
                         try
                         {
                             var psi = new ProcessStartInfo("pnputil.exe",
-                                string.Format("/export-driver {0} \"{1}\"", drv.InfName, path));
+                                string.Format("/export-driver {0} \"{1}\"", drv.InfName, exportDir));
                             psi.UseShellExecute = false;
                             psi.CreateNoWindow = true;
                             var p = Process.Start(psi);
@@ -2346,74 +3622,303 @@ namespace DriverChecker
                             prgBackup.Value = Math.Min(prgBackup.Value + 1, prgBackup.Maximum);
                         });
                     }
+
+                    if (compressZip && success > 0)
+                    {
+                        SafeInvoke(delegate()
+                        {
+                            lblBackupStatus.Text = "Đang đóng gói nén thành file .ZIP duy nhất...";
+                        });
+
+                        string zipFile;
+                        if (path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string parent = Path.GetDirectoryName(path);
+                            if (!string.IsNullOrEmpty(parent) && !Directory.Exists(parent)) Directory.CreateDirectory(parent);
+                            zipFile = path;
+                        }
+                        else
+                        {
+                            if (!Directory.Exists(path)) Directory.CreateDirectory(path);
+                            zipFile = Path.Combine(path, string.Format("DriverBackup_{0}_{1:yyyyMMdd_HHmm}.zip", Environment.MachineName, DateTime.Now));
+                        }
+
+                        if (File.Exists(zipFile))
+                        {
+                            try { File.Delete(zipFile); } catch { }
+                        }
+
+                        ZipFile.CreateFromDirectory(exportDir, zipFile, CompressionLevel.Fastest, false);
+                        finalSavedTarget = zipFile;
+
+                        SafeInvoke(delegate()
+                        {
+                            prgBackup.Value = prgBackup.Maximum;
+                        });
+                    }
                 }
                 catch (Exception ex)
                 {
                     Logger.Log("Lỗi sao lưu driver: " + ex.Message);
                 }
+                finally
+                {
+                    if (compressZip && Directory.Exists(exportDir))
+                    {
+                        try { Directory.Delete(exportDir, true); } catch { }
+                    }
+                }
             }));
 
             prgBackup.Visible = false;
             btnStartBackup.Enabled = true;
-            btnSelectEssentialBk.Enabled = true;
+            btnDeleteDrivers.Enabled = true;
 
-            string res = string.Format("Sao lưu hoàn tất!\nThành công: {0} gói driver\nThất bại: {1}\n\nThư mục lưu:\n{2}", success, failed, path);
-            lblBackupStatus.Text = string.Format("Đã sao lưu thành công {0} gói driver vào {1}", success, path);
+            string res = string.Format("Sao lưu hoàn tất!\n- Thành công: {0} gói driver\n- Thất bại: {1}\n\nNơi lưu trữ:\n{2}",
+                success, failed, finalSavedTarget);
+            lblBackupStatus.Text = "Đã sao lưu thành công vào: " + finalSavedTarget;
             lblBackupStatus.ForeColor = Color.FromArgb(22, 163, 74);
 
-            if (MessageBox.Show(res + "\n\nBạn có muốn mở thư mục kiểm tra không?", "Hoàn tất sao lưu",
+            if (MessageBox.Show(res + "\n\nBạn có muốn mở thư mục chứa bản sao lưu để kiểm tra không?", "Hoàn tất sao lưu",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
             {
-                Process.Start("explorer.exe", path);
+                if (File.Exists(finalSavedTarget))
+                    Process.Start("explorer.exe", "/select,\"" + finalSavedTarget + "\"");
+                else if (Directory.Exists(finalSavedTarget))
+                    Process.Start("explorer.exe", "\"" + finalSavedTarget + "\"");
             }
+        }
+
+        private async Task DeleteSelectedDriversAsync()
+        {
+            var selected = new List<OemDriverItem>();
+            foreach (ListViewItem lvi in lvBackupDrivers.Items)
+            {
+                if (lvi.Checked)
+                {
+                    var drv = lvi.Tag as OemDriverItem;
+                    if (drv != null) selected.Add(drv);
+                }
+            }
+
+            if (selected.Count == 0)
+            {
+                MessageBox.Show("Vui lòng tích chọn các gói driver thừa / bản cũ cần xóa!\nMẹo: Bấm nút \"Chọn bản cũ / Không dùng\" để chọn tự động an toàn.",
+                    "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            int inUseCount = selected.Count(x => x.IsInUse);
+            bool forceUninstallInUse = false;
+
+            if (inUseCount > 0)
+            {
+                int safeCount = selected.Count - inUseCount;
+                if (safeCount > 0)
+                {
+                    DialogResult dr = MessageBox.Show(
+                        string.Format("CẢNH BÁO AN TOÀN: Trong danh sách chọn có {0} gói ĐANG DÙNG bởi thiết bị hiện tại và {1} gói Bản cũ / Không dùng!\n\n" +
+                                      "- Chọn 'Yes': CHỈ XÓA {1} gói Bản cũ / Không dùng (An toàn tuyệt đối - Khuyên dùng).\n" +
+                                      "- Chọn 'No': Cưỡng bức gỡ bỏ tất cả {2} gói đã chọn.\n" +
+                                      "- Chọn 'Cancel': Hủy thao tác.", inUseCount, safeCount, selected.Count),
+                        "Bảo vệ Driver đang hoạt động",
+                        MessageBoxButtons.YesNoCancel,
+                        MessageBoxIcon.Warning);
+
+                    if (dr == DialogResult.Cancel) return;
+                    if (dr == DialogResult.Yes)
+                    {
+                        selected = selected.Where(x => !x.IsInUse).ToList();
+                    }
+                    else
+                    {
+                        forceUninstallInUse = true;
+                    }
+                }
+                else
+                {
+                    if (MessageBox.Show(
+                        string.Format("Toàn bộ {0} gói bạn chọn đều ĐANG DÙNG bởi thiết bị phần cứng!\nViệc xóa có thể làm mất mạng, âm thanh hoặc màn hình.\nBạn có thực sự muốn gỡ bỏ cưỡng bức không?", inUseCount),
+                        "Cảnh báo nguy hiểm", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                        return;
+                    forceUninstallInUse = true;
+                }
+            }
+            else
+            {
+                long estBytes = selected.Sum(x => x.SizeBytes);
+                if (MessageBox.Show(
+                    string.Format("Bạn có chắc chắn muốn dọn dẹp và xóa {0} gói driver Bản cũ / Không dùng khỏi Windows Driver Store?\n\nDung lượng ổ C dự kiến giải phóng: ~{1}",
+                        selected.Count, FormatSizeBytes(estBytes)),
+                    "Xác nhận Dọn dẹp Driver Store", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                    return;
+            }
+
+            btnDeleteDrivers.Enabled = false;
+            btnStartBackup.Enabled = false;
+            prgBackup.Visible = true;
+            prgBackup.Style = ProgressBarStyle.Blocks;
+            prgBackup.Maximum = selected.Count;
+            prgBackup.Value = 0;
+
+            int deleted = 0;
+            int failed = 0;
+            long freedBytes = 0;
+
+            await Task.Run(new Action(delegate()
+            {
+                foreach (var drv in selected)
+                {
+                    SafeInvoke(delegate()
+                    {
+                        lblBackupStatus.Text = string.Format("Đang xóa gói {0} ({1})...", drv.InfName, drv.DeviceName);
+                    });
+
+                    try
+                    {
+                        string flags = (drv.IsInUse && forceUninstallInUse) ? "/uninstall /force" : "/force";
+                        var psi = new ProcessStartInfo("pnputil.exe", string.Format("/delete-driver {0} {1}", drv.InfName, flags));
+                        psi.UseShellExecute = false;
+                        psi.CreateNoWindow = true;
+                        var p = Process.Start(psi);
+                        p.WaitForExit();
+
+                        if (p.ExitCode == 0 || p.ExitCode == 3010)
+                        {
+                            deleted++;
+                            freedBytes += drv.SizeBytes;
+                        }
+                        else
+                        {
+                            failed++;
+                        }
+                    }
+                    catch { failed++; }
+
+                    SafeInvoke(delegate()
+                    {
+                        prgBackup.Value = Math.Min(prgBackup.Value + 1, prgBackup.Maximum);
+                    });
+                }
+            }));
+
+            prgBackup.Visible = false;
+            btnDeleteDrivers.Enabled = true;
+            btnStartBackup.Enabled = true;
+
+            MessageBox.Show(
+                string.Format("Hoàn tất dọn dẹp Driver Store!\n\n- Đã xóa thành công: {0} gói\n- Không thể xóa (đang khóa): {1} gói\n- Dung lượng ổ C đã giải phóng: ~{2}",
+                    deleted, failed, FormatSizeBytes(freedBytes)),
+                "Kết quả Dọn dẹp", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+            await LoadOemDriversAsync();
         }
 
         private async Task RestoreDriversAsync()
         {
-            string path = txtRestorePath.Text.Trim();
-            if (string.IsNullOrEmpty(path) || !Directory.Exists(path))
+            string inputPath = txtRestorePath.Text.Trim();
+            if (string.IsNullOrEmpty(inputPath))
             {
-                MessageBox.Show("Thư mục chứa driver sao lưu không tồn tại!\nVui lòng chọn lại thư mục trên USB.", "Thông báo");
+                MessageBox.Show("Vui lòng chọn Thư mục hoặc File .ZIP chứa bản sao lưu driver!", "Thông báo");
                 return;
             }
 
-            int count = 0;
-            try { count = Directory.GetFiles(path, "*.inf", SearchOption.AllDirectories).Length; } catch { }
-            if (count == 0)
+            bool isZipFile = File.Exists(inputPath) && inputPath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase);
+            if (!isZipFile && !Directory.Exists(inputPath))
             {
-                MessageBox.Show("Không tìm thấy file driver (.inf) nào trong thư mục đã chọn!", "Thông báo");
+                MessageBox.Show("Đường dẫn nguồn khôi phục không tồn tại!\nHãy bấm \"Chọn Thư mục\" hoặc \"Chọn File .ZIP\".", "Thông báo");
                 return;
             }
 
-            if (MessageBox.Show(string.Format("Tìm thấy {0} file driver trong thư mục.\nBạn có muốn nạp lại toàn bộ vào máy tính ngay (không cần mạng)?", count),
-                "Xác nhận khôi phục", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            if (!isZipFile)
+            {
+                // Nếu người dùng chọn thư mục mà bên trong chỉ có file .zip (do vừa sao lưu nén ZIP vào thư mục đó)
+                int directInfCount = 0;
+                try { directInfCount = Directory.GetFiles(inputPath, "*.inf", SearchOption.AllDirectories).Length; } catch { }
+                if (directInfCount == 0)
+                {
+                    try
+                    {
+                        string[] zips = Directory.GetFiles(inputPath, "*.zip", SearchOption.TopDirectoryOnly);
+                        if (zips.Length > 0)
+                        {
+                            inputPath = zips.OrderByDescending(z => File.GetLastWriteTime(z)).First();
+                            isZipFile = true;
+                        }
+                    }
+                    catch { }
+                }
+            }
+
+            if (!isZipFile)
+            {
+                int count = 0;
+                try { count = Directory.GetFiles(inputPath, "*.inf", SearchOption.AllDirectories).Length; } catch { }
+                if (count == 0)
+                {
+                    MessageBox.Show("Không tìm thấy gói driver (.inf hoặc .zip) nào trong đường dẫn đã chọn!", "Thông báo");
+                    return;
+                }
+
+                if (MessageBox.Show(string.Format("Tìm thấy {0} file driver (.inf) trong thư mục.\nBạn có muốn nạp lại toàn bộ vào Windows ngay không?", count),
+                    "Xác nhận khôi phục", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            }
+            else
+            {
+                if (MessageBox.Show(string.Format("Bạn muốn giải nén và nạp toàn bộ Driver từ file nén:\n{0}\n\nvào hệ thống ngay bây giờ?", Path.GetFileName(inputPath)),
+                    "Xác nhận khôi phục từ file .ZIP", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            }
 
             btnStartRestore.Enabled = false;
-            lblBackupStatus.Text = "Đang nạp toàn bộ driver vào hệ thống...";
+            prgBackup.Visible = true;
+            prgBackup.Style = ProgressBarStyle.Marquee;
+            lblBackupStatus.Text = isZipFile ? "Đang giải nén file .ZIP và nạp toàn bộ driver vào hệ thống..." : "Đang nạp toàn bộ driver vào hệ thống...";
             lblBackupStatus.ForeColor = PrimaryColor;
 
             bool ok = false;
             await Task.Run(new Action(delegate()
             {
+                string workDir = inputPath;
+                string tempZipExtract = "";
                 try
                 {
-                    var p = Process.Start(new ProcessStartInfo("pnputil.exe", "/add-driver \"" + path + "\\*.inf\" /subdirs /install")
+                    if (isZipFile)
                     {
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    });
+                        tempZipExtract = Path.Combine(Path.GetTempPath(), "DriverChecker_Restore_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+                        ZipFile.ExtractToDirectory(inputPath, tempZipExtract);
+                        workDir = tempZipExtract;
+                    }
+
+                    var psi = new ProcessStartInfo("pnputil.exe", "/add-driver \"" + workDir + "\\*.inf\" /subdirs /install");
+                    psi.UseShellExecute = false;
+                    psi.CreateNoWindow = true;
+                    var p = Process.Start(psi);
                     p.WaitForExit();
                     ok = (p.ExitCode == 0 || p.ExitCode == 3010);
+
+                    try { RunHiddenCmd("pnputil.exe", "/scan-devices"); } catch { }
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    Logger.Log("Lỗi khôi phục driver: " + ex.Message);
+                }
+                finally
+                {
+                    if (!string.IsNullOrEmpty(tempZipExtract) && Directory.Exists(tempZipExtract))
+                    {
+                        try { Directory.Delete(tempZipExtract, true); } catch { }
+                    }
+                }
             }));
 
+            prgBackup.Visible = false;
             btnStartRestore.Enabled = true;
 
             if (ok)
             {
                 lblBackupStatus.Text = "Đã khôi phục toàn bộ driver thành công!";
                 lblBackupStatus.ForeColor = Color.FromArgb(22, 163, 74);
+                await LoadOemDriversAsync();
                 if (MessageBox.Show("Khôi phục driver thành công!\nBạn có muốn khởi động lại máy để phần cứng hoạt động ổn định nhất?",
                     "Thành công", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
                 {
@@ -2422,9 +3927,9 @@ namespace DriverChecker
             }
             else
             {
-                lblBackupStatus.Text = "Khôi phục thất bại!";
+                lblBackupStatus.Text = "Khôi phục gặp sự cố hoặc không có gói .inf hợp lệ!";
                 lblBackupStatus.ForeColor = Color.FromArgb(220, 38, 38);
-                MessageBox.Show("Khôi phục driver thất bại. Hãy kiểm tra lại quyền Administrator!", "Lỗi");
+                MessageBox.Show("Không thể nạp hết driver từ nguồn đã chọn. Hãy kiểm tra lại gói sao lưu hoặc quyền Administrator!", "Thông báo");
             }
         }
 

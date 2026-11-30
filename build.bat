@@ -18,14 +18,17 @@ if not exist "%CSC%" (
 
 set REFDIR=C:\Windows\Microsoft.NET\Framework64\v4.0.30319
 
-echo [*] Dang bien dich DriverChecker.exe...
-"%CSC%" /target:winexe /out:"DriverChecker.exe" /platform:anycpu ^
+echo [*] Dang bien dich DriverChecker.exe v3.0...
+"%CSC%" /target:winexe /out:"DriverChecker.exe" /platform:anycpu /codepage:65001 ^
     /win32manifest:"DriverChecker.exe.manifest" ^
     /win32icon:"app.ico" ^
     /r:"%REFDIR%\System.Management.dll" ^
     /r:"%REFDIR%\System.Windows.Forms.dll" ^
     /r:"%REFDIR%\System.Drawing.dll" ^
     /r:"%REFDIR%\System.ServiceProcess.dll" ^
+    /r:"%REFDIR%\System.IO.Compression.dll" ^
+    /r:"%REFDIR%\System.IO.Compression.FileSystem.dll" ^
+    /r:"%REFDIR%\System.Xml.dll" ^
     /r:"%REFDIR%\Microsoft.CSharp.dll" ^
     /r:"%REFDIR%\System.Core.dll" ^
     /r:"%REFDIR%\System.dll" ^
