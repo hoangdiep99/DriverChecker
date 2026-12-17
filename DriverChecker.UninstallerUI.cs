@@ -17,6 +17,13 @@ namespace DriverChecker
         private Button[] uninstSubBtns;
         private int currentUninstSubTab = 0;
 
+        private int appSortCol = -1;
+        private bool appSortAsc = true;
+        private int remSortCol = -1;
+        private bool remSortAsc = true;
+        private static readonly string[] AppColBaseNames = { "", "Tên phần mềm", "Nguồn", "Rủi ro PUP/Crack", "Phiên bản", "Dung lượng", "Vị trí cài đặt / Bản khuôn" };
+        private static readonly string[] RemColBaseNames = { "", "Loại", "Độ tin cậy", "Dung lượng", "Đường dẫn / Khóa Registry & Chi tiết" };
+
         // State & caches
         private MftSessionCache mftSessionCache;
         private List<InstalledAppEntry> installedAppsList = new List<InstalledAppEntry>();
@@ -272,6 +279,7 @@ namespace DriverChecker
             lvInstalledApps.Columns.Add("Phiên bản", 85);
             lvInstalledApps.Columns.Add("Dung lượng", 80);
             lvInstalledApps.Columns.Add("Vị trí cài đặt / Bản khuôn", 300);
+            lvInstalledApps.ColumnClick += OnInstalledAppsColumnClick;
 
             Panel btmBar = new Panel();
             btmBar.Dock = DockStyle.Bottom;
@@ -438,6 +446,7 @@ namespace DriverChecker
             lvRemnants.Columns.Add("Độ tin cậy", 120);
             lvRemnants.Columns.Add("Dung lượng", 85);
             lvRemnants.Columns.Add("Đường dẫn / Khóa Registry & Chi tiết", 600);
+            lvRemnants.ColumnClick += OnRemnantsColumnClick;
             lvRemnants.ItemChecked += delegate(object s, ItemCheckedEventArgs e)
             {
                 var r = e.Item.Tag as RemnantItem;
@@ -1004,7 +1013,102 @@ namespace DriverChecker
 
                 lvInstalledApps.Items.Add(lvi);
             }
+            if (appSortCol >= 0)
+            {
+                lvInstalledApps.ListViewItemSorter = new InstalledAppComparer(appSortCol, appSortAsc);
+                lvInstalledApps.Sort();
+            }
+            else
+            {
+                lvInstalledApps.ListViewItemSorter = null;
+            }
             lvInstalledApps.EndUpdate();
+        }
+
+        private void OnInstalledAppsColumnClick(object sender, ColumnClickEventArgs e)
+        {
+            if (e.Column < 0 || e.Column >= AppColBaseNames.Length) return;
+            if (appSortCol == e.Column) appSortAsc = !appSortAsc;
+            else { appSortCol = e.Column; appSortAsc = true; }
+
+            UpdateColumnSortArrows(lvInstalledApps, AppColBaseNames, appSortCol, appSortAsc);
+            lvInstalledApps.ListViewItemSorter = new InstalledAppComparer(appSortCol, appSortAsc);
+            lvInstalledApps.Sort();
+        }
+
+        private void OnRemnantsColumnClick(object sender, ColumnClickEventArgs e)
+        {
+            if (e.Column < 0 || e.Column >= RemColBaseNames.Length) return;
+            if (remSortCol == e.Column) remSortAsc = !remSortAsc;
+            else { remSortCol = e.Column; remSortAsc = true; }
+
+            UpdateColumnSortArrows(lvRemnants, RemColBaseNames, remSortCol, remSortAsc);
+            lvRemnants.ListViewItemSorter = new RemnantItemComparer(remSortCol, remSortAsc);
+            lvRemnants.Sort();
+        }
+
+        private static void UpdateColumnSortArrows(ListView lv, string[] baseNames, int sortCol, bool asc)
+        {
+            if (lv == null) return;
+            for (int i = 0; i < baseNames.Length && i < lv.Columns.Count; i++)
+            {
+                if (i == 0) { lv.Columns[i].Text = ""; continue; }
+                lv.Columns[i].Text = (i == sortCol) ? (baseNames[i] + (asc ? " ▲" : " ▼")) : baseNames[i];
+            }
+        }
+
+        private sealed class InstalledAppComparer : System.Collections.IComparer
+        {
+            private readonly int _col;
+            private readonly bool _asc;
+            public InstalledAppComparer(int col, bool asc) { _col = col; _asc = asc; }
+
+            public int Compare(object x, object y)
+            {
+                var lx = x as ListViewItem;
+                var ly = y as ListViewItem;
+                var ax = lx != null ? lx.Tag as InstalledAppEntry : null;
+                var ay = ly != null ? ly.Tag as InstalledAppEntry : null;
+                if (ax == null || ay == null) return 0;
+
+                int cmp = 0;
+                if (_col == 0) cmp = lx.Checked.CompareTo(ly.Checked);
+                else if (_col == 1) cmp = string.Compare(ax.Name ?? "", ay.Name ?? "", StringComparison.CurrentCultureIgnoreCase);
+                else if (_col == 2) cmp = string.Compare(ax.SourceType ?? "", ay.SourceType ?? "", StringComparison.CurrentCultureIgnoreCase);
+                else if (_col == 3) cmp = ax.RiskScore.CompareTo(ay.RiskScore);
+                else if (_col == 4) cmp = string.Compare(ax.Version ?? "", ay.Version ?? "", StringComparison.OrdinalIgnoreCase);
+                else if (_col == 5) cmp = ax.EstimatedSizeKB.CompareTo(ay.EstimatedSizeKB);
+                else if (_col == 6) cmp = string.Compare(ax.InstallLocation ?? "", ay.InstallLocation ?? "", StringComparison.CurrentCultureIgnoreCase);
+
+                if (cmp == 0) cmp = string.Compare(ax.Name ?? "", ay.Name ?? "", StringComparison.CurrentCultureIgnoreCase);
+                return _asc ? cmp : -cmp;
+            }
+        }
+
+        private sealed class RemnantItemComparer : System.Collections.IComparer
+        {
+            private readonly int _col;
+            private readonly bool _asc;
+            public RemnantItemComparer(int col, bool asc) { _col = col; _asc = asc; }
+
+            public int Compare(object x, object y)
+            {
+                var lx = x as ListViewItem;
+                var ly = y as ListViewItem;
+                var rx = lx != null ? lx.Tag as RemnantItem : null;
+                var ry = ly != null ? ly.Tag as RemnantItem : null;
+                if (rx == null || ry == null) return 0;
+
+                int cmp = 0;
+                if (_col == 0) cmp = lx.Checked.CompareTo(ly.Checked);
+                else if (_col == 1) cmp = string.Compare(rx.Kind ?? "", ry.Kind ?? "", StringComparison.CurrentCultureIgnoreCase);
+                else if (_col == 2) cmp = rx.ConfidenceScore.CompareTo(ry.ConfidenceScore);
+                else if (_col == 3) cmp = rx.SizeBytes.CompareTo(ry.SizeBytes);
+                else if (_col == 4) cmp = string.Compare(rx.Path ?? "", ry.Path ?? "", StringComparison.CurrentCultureIgnoreCase);
+
+                if (cmp == 0) cmp = string.Compare(rx.Path ?? "", ry.Path ?? "", StringComparison.CurrentCultureIgnoreCase);
+                return _asc ? cmp : -cmp;
+            }
         }
 
         private List<InstalledAppEntry> GetSelectedAppsForAction()
@@ -1209,6 +1313,15 @@ namespace DriverChecker
                 lvRemnants.Items.Add(lvi);
                 shown++;
                 if (r.Checked) totalBytes += r.SizeBytes;
+            }
+            if (remSortCol >= 0)
+            {
+                lvRemnants.ListViewItemSorter = new RemnantItemComparer(remSortCol, remSortAsc);
+                lvRemnants.Sort();
+            }
+            else
+            {
+                lvRemnants.ListViewItemSorter = null;
             }
             lvRemnants.EndUpdate();
 
