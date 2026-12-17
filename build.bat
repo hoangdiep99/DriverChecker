@@ -18,7 +18,7 @@ if not exist "%CSC%" (
 
 set REFDIR=C:\Windows\Microsoft.NET\Framework64\v4.0.30319
 
-echo [*] Dang bien dich DriverChecker.exe v4.0 Ultimate...
+echo [*] Dang bien dich DriverChecker.exe v5.0 Pro...
 "%CSC%" /target:winexe /out:"DriverChecker.exe" /platform:anycpu /codepage:65001 ^
     /win32manifest:"DriverChecker.exe.manifest" ^
     /win32icon:"app.ico" ^
@@ -32,7 +32,7 @@ echo [*] Dang bien dich DriverChecker.exe v4.0 Ultimate...
     /r:"%REFDIR%\Microsoft.CSharp.dll" ^
     /r:"%REFDIR%\System.Core.dll" ^
     /r:"%REFDIR%\System.dll" ^
-    DriverChecker.cs
+    DriverChecker.cs UninstallerModels.cs MftAndAppScanner.cs CrapwareBusterAndSafeMode.cs InstallMonitorEngine.cs ShieldQuarantineEngine.cs DriverChecker.UninstallerUI.cs
 
 if %errorLevel% equ 0 (
     echo [OK] Bien dich thanh cong! DriverChecker.exe da san sang.

@@ -276,9 +276,9 @@ namespace DriverChecker
     }
 
     // ======== Cửa sổ chính của chương trình ========
-    public class MainForm : Form
+    public partial class MainForm : Form
     {
-        public const string AppVersion = "4.1";
+        public const string AppVersion = "5.0";
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -540,6 +540,20 @@ namespace DriverChecker
                 catch { Environment.Exit(1); }
                 return true;
             }
+            else if (cmd == "/safemode-clean")
+            {
+                SafeModeWinPeHelper.ExecuteSafeModeQueueOnBoot();
+                return true;
+            }
+            else if (cmd == "/watchdog")
+            {
+                Logger.Log("Khởi chạy nền Watchdog Lá chắn 4 lớp (/watchdog)...");
+                while (true)
+                {
+                    try { FourLayerShieldManager.RunWatchdogSweepOnce(); } catch { }
+                    System.Threading.Thread.Sleep(4000);
+                }
+            }
             return false;
         }
 
@@ -631,6 +645,10 @@ namespace DriverChecker
             if (oemDriverList.Count > 0) PopulateBackupDriverList(txtFilterBackup != null ? txtFilterBackup.Text.Trim() : "");
             UpdateMissingFilterPillStyles();
             UpdateStoreFilterPillStyles();
+            UpdateAppFilterPillStyles();
+            SwitchUninstSubTab(currentUninstSubTab);
+            if (installedAppsList.Count > 0) RenderInstalledAppsList();
+            if (currentRemnantsList.Count > 0) RenderRemnantsList();
 
             this.Invalidate(true);
         }
@@ -783,6 +801,7 @@ namespace DriverChecker
             string[] navTitles = {
                 "  Bảng điều khiển",
                 "  Cập nhật & Nạp Driver",
+                "  Gỡ app & Diệt rác",
                 "  Driver Máy in",
                 "  Quản lý Driver Store",
                 "  Cài đặt ứng dụng",
@@ -870,8 +889,8 @@ namespace DriverChecker
             mainContainerPanel.Dock = DockStyle.Fill;
             mainContainerPanel.BackColor = BgColor;
 
-            contentPages = new Panel[6];
-            for (int i = 0; i < 6; i++)
+            contentPages = new Panel[7];
+            for (int i = 0; i < 7; i++)
             {
                 contentPages[i] = new Panel();
                 contentPages[i].Dock = DockStyle.Fill;
@@ -883,15 +902,18 @@ namespace DriverChecker
 
             BuildDashboardPage(contentPages[0]);
             BuildMissingHardwarePage(contentPages[1]);
-            BuildPrinterPage(contentPages[2]);
-            BuildBackupPage(contentPages[3]);
-            BuildAppInstallerPage(contentPages[4]);
-            BuildDiagnosticPage(contentPages[5]);
+            BuildDeepUninstallerPage(contentPages[2]);
+            BuildPrinterPage(contentPages[3]);
+            BuildBackupPage(contentPages[4]);
+            BuildAppInstallerPage(contentPages[5]);
+            BuildDiagnosticPage(contentPages[6]);
 
             this.Controls.Add(mainContainerPanel);
             this.Controls.Add(sidebarPanel);
 
             ApplyThemeRecursive(this);
+            UpdateAppFilterPillStyles();
+            SwitchUninstSubTab(0);
             for (int i = 0; i < navButtons.Length; i++)
             {
                 navButtons[i].BackColor = (i == 0) ? SidebarActive : Color.Transparent;
@@ -995,15 +1017,19 @@ namespace DriverChecker
             {
                 Task.Run(async delegate() { await ScanMissingDevicesAsync(false); });
             }
-            else if (index == 2 && printerDeviceList.Count == 0)
+            else if (index == 2 && installedAppsList.Count == 0)
+            {
+                Task.Run(async delegate() { await ScanInstalledAppsAsync(false); });
+            }
+            else if (index == 3 && printerDeviceList.Count == 0)
             {
                 Task.Run(async delegate() { await ScanPrintersAsync(); });
             }
-            else if (index == 3 && oemDriverList.Count == 0)
+            else if (index == 4 && oemDriverList.Count == 0)
             {
                 Task.Run(async delegate() { await LoadOemDriversAsync(); });
             }
-            else if (index == 5)
+            else if (index == 6)
             {
                 Task.Run(async delegate() { await LoadDiagnosticsAsync(); });
             }

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Driver Checker &amp; PC Manager — Cứu hộ Driver, Chẩn đoán PC &amp; Sao lưu Driver Store</title>
-  <meta name="description" content="Công cụ gọn nhẹ (~416 KB) chạy ngay không cần cài đặt cho Windows 10/11: Cập nhật &amp; Nạp Driver hợp nhất (HWID/.CAB + Windows Update), hiển thị tốc độ tải thực tế, Quản lý Driver Store (.ZIP), Driver Máy in LAN, Chẩn đoán BSOD/SMART/Pin &amp; Cài phần mềm 1-Click." />
+  <meta name="description" content="Công cụ gọn nhẹ (~563 KB) chạy ngay không cần cài đặt cho Windows 10/11: Cập nhật &amp; Nạp Driver hợp nhất, Gỡ phần mềm &amp; Diệt rác tận gốc (NTFS $MFT, Crapware Buster, Safe Mode/WinPE, Giám sát ETW, Kho cách ly &amp; Lá chắn 4 lớp), Quản lý Driver Store (.ZIP), Driver Máy in LAN &amp; Chẩn đoán PC." />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <style>
     :root {
@@ -522,19 +522,19 @@
     <header class="hero">
       <div class="hero-pill">
         <span class="hero-dot"></span>
-        <span id="versionPill">Phiên bản mới nhất v4.1 Pro · Chạy ngay không cần cài</span>
+        <span id="versionPill">Phiên bản mới nhất v5.0 Pro · Chạy ngay không cần cài</span>
       </div>
-      <h1>Cứu hộ Driver, <span>Chẩn đoán PC &amp; Sao lưu Store</span> chỉ với 1 file .EXE</h1>
+      <h1>Cứu hộ Driver, <span>Gỡ App Tận Gốc &amp; Diệt Rác</span> chỉ với 1 file .EXE</h1>
       <p>
-        Phần mềm gọn nhẹ (~416 KB) dành cho kỹ thuật viên và người dùng Windows 10/11:
-        hợp nhất Cập nhật &amp; Nạp Driver (theo dõi tốc độ tải &amp; dung lượng theo thời gian thực),
-        tự động tải .CAB chuẩn Microsoft Catalog, chẩn đoán BSOD/SMART/Pin,
-        quét Driver Máy in LAN và sao lưu Driver Store nén .ZIP sạch sẽ.
+        Phần mềm gọn nhẹ (~563 KB) dành cho kỹ thuật viên và người dùng Windows 10/11:
+        tự động Cập nhật &amp; Nạp Driver .CAB (hiển thị tốc độ tải thực tế),
+        Gỡ phần mềm &amp; Diệt rác tận gốc (quét NTFS $MFT, Crapware Buster, Safe Mode/WinPE,
+        Giám sát cài đặt ETW/Snapshot, Kho cách ly 1-Click &amp; Lá chắn 4 lớp), cùng chẩn đoán BSOD/SMART/Pin.
       </p>
 
       <div class="hero-cta-row">
-        <a class="btn-primary" id="primaryDlBtn" href="https://github.com/hoangdiep99/DriverChecker/releases/download/v4.1/DriverChecker.exe">
-          ⬇️ <span id="primaryDlText">Tải Driver Checker v4.1 (.EXE chạy ngay)</span>
+        <a class="btn-primary" id="primaryDlBtn" href="https://github.com/hoangdiep99/DriverChecker/releases/download/v5.0/DriverChecker.exe">
+          ⬇️ <span id="primaryDlText">Tải Driver Checker v5.0 (.EXE chạy ngay)</span>
         </a>
         <a class="btn-ghost" href="#download">Xem chi tiết bản tải &amp; CLI</a>
       </div>
@@ -545,11 +545,11 @@
           <div class="stat-label">Tổng lượt tải</div>
         </div>
         <div class="stat-item">
-          <div class="stat-value" id="latestVersion">v4.1</div>
+          <div class="stat-value" id="latestVersion">v5.0</div>
           <div class="stat-label">Phiên bản hiện tại</div>
         </div>
         <div class="stat-item">
-          <div class="stat-value" id="fileSizeStat">416 KB</div>
+          <div class="stat-value" id="fileSizeStat">563 KB</div>
           <div class="stat-label">File đơn Portable</div>
         </div>
         <div class="stat-item">
@@ -570,10 +570,10 @@
           <div class="dl-os">🪟 Windows 10 / 11 (x64 &amp; x86)</div>
           <div class="dl-file">DriverChecker.exe</div>
           <div class="dl-meta">
-            <span id="sizeExe">416 KB · Single EXE Portable</span>
+            <span id="sizeExe">563 KB · Single EXE Portable</span>
             <span id="dlExe">Lượt tải: —</span>
           </div>
-          <a class="dl-btn" id="linkExe" href="https://github.com/hoangdiep99/DriverChecker/releases/download/v4.1/DriverChecker.exe">
+          <a class="dl-btn" id="linkExe" href="https://github.com/hoangdiep99/DriverChecker/releases/download/v5.0/DriverChecker.exe">
             ⬇️ Tải DriverChecker.exe
           </a>
         </div>
@@ -595,9 +595,14 @@
     <!-- Features Section -->
     <section class="section" id="features">
       <h2 class="section-title">Tại sao kỹ thuật viên nên có trong USB cứu hộ?</h2>
-      <p class="section-sub">Gom gọn 6 phân hệ cốt lõi để xử lý Driver, Máy in và bắt bệnh PC chỉ trong ~416 KB</p>
+      <p class="section-sub">Gom đủ 7 phân hệ cốt lõi để xử lý Driver, Gỡ App tận gốc, Máy in và bắt bệnh PC chỉ trong ~563 KB</p>
 
       <div class="feat-grid">
+        <div class="feat-card">
+          <div class="feat-icon">🧹</div>
+          <h3>Gỡ phần mềm &amp; Diệt rác tận gốc (MFT + 4 Lớp)</h3>
+          <p>Quét NTFS <code>$MFT</code> đa nguồn (Win32, AppX, Steam/Scoop, Portable, Bóng ma), Crapware Buster diệt Service/Driver/Hijack, hỗ trợ Safe Mode/WinPE, Giám sát ETW/Snapshot, Kho cách ly &amp; Lá chắn 4 lớp.</p>
+        </div>
         <div class="feat-card">
           <div class="feat-icon">⚡</div>
           <h3>Cập nhật &amp; Nạp Driver 1-Click (.CAB / Update)</h3>
@@ -718,7 +723,7 @@ DriverChecker.exe /restore "D:\DriverBackup"</pre>
         document.getElementById("totalDownloads").textContent = totalDownloads.toLocaleString("vi-VN");
 
         const latest = releases[0];
-        const tag = latest.tag_name || "v4.1";
+        const tag = latest.tag_name || "v5.0";
         document.getElementById("latestVersion").textContent = tag;
         document.getElementById("versionPill").textContent = `Phiên bản mới nhất ${tag} Pro · Chạy ngay không cần cài`;
 
