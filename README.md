@@ -1,7 +1,7 @@
 # 🔍 Driver Checker & PC Manager v5.0 Pro
 
 <p align="center">
-  <img src="logo.png" width="160" alt="Driver Checker Logo"/>
+  <img src="docs/assets/logo.png" width="160" alt="Driver Checker Logo"/>
   <br>
   <b>Bộ công cụ Cập nhật & Nạp Driver hợp nhất, Gỡ phần mềm & Diệt rác tận gốc ($MFT, Crapware Buster, Giám sát ETW/Snapshot, Kho cách ly & Lá chắn 4 lớp), Quản lý Driver Store (.ZIP), Driver Máy in LAN & Chẩn đoán PC cho Kỹ thuật viên</b>
 </p>
@@ -79,7 +79,7 @@ build.bat
 ```
 Hoặc chạy lệnh Command Prompt:
 ```cmd
-C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:winexe /out:DriverChecker.exe /platform:anycpu /codepage:65001 /win32manifest:DriverChecker.exe.manifest /win32icon:app.ico /r:System.Management.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.ServiceProcess.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Xml.dll /r:Microsoft.CSharp.dll /r:System.Core.dll /r:System.dll DriverChecker.cs UninstallerModels.cs MftAndAppScanner.cs CrapwareBusterAndSafeMode.cs InstallMonitorEngine.cs ShieldQuarantineEngine.cs DriverChecker.UninstallerUI.cs
+C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:winexe /out:Release\DriverChecker.exe /platform:anycpu /codepage:65001 /win32manifest:src\DriverChecker.exe.manifest /win32icon:src\app.ico /r:System.Management.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.ServiceProcess.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll /r:System.Xml.dll /r:Microsoft.CSharp.dll /r:System.Core.dll /r:System.dll src\*.cs
 ```
 
 ---

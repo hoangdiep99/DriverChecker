@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 echo ================================================================
-echo       BIÊN DỊCH DRIVER CHECKER VỚI .NET CSC CÓ SẴN
+echo     BIÊN DỊCH DRIVER CHECKER v5.0 PRO VỚI .NET CSC CÓ SẴN
 echo ================================================================
 echo.
 
@@ -17,11 +17,12 @@ if not exist "%CSC%" (
 )
 
 set REFDIR=C:\Windows\Microsoft.NET\Framework64\v4.0.30319
+if not exist "Release" mkdir "Release"
 
-echo [*] Dang bien dich DriverChecker.exe v5.0 Pro...
-"%CSC%" /target:winexe /out:"DriverChecker.exe" /platform:anycpu /codepage:65001 ^
-    /win32manifest:"DriverChecker.exe.manifest" ^
-    /win32icon:"app.ico" ^
+echo [*] Dang bien dich Release\DriverChecker.exe v5.0 Pro...
+"%CSC%" /nologo /target:winexe /out:"Release\DriverChecker.exe" /platform:anycpu /codepage:65001 ^
+    /win32manifest:"src\DriverChecker.exe.manifest" ^
+    /win32icon:"src\app.ico" ^
     /r:"%REFDIR%\System.Management.dll" ^
     /r:"%REFDIR%\System.Windows.Forms.dll" ^
     /r:"%REFDIR%\System.Drawing.dll" ^
@@ -32,11 +33,10 @@ echo [*] Dang bien dich DriverChecker.exe v5.0 Pro...
     /r:"%REFDIR%\Microsoft.CSharp.dll" ^
     /r:"%REFDIR%\System.Core.dll" ^
     /r:"%REFDIR%\System.dll" ^
-    DriverChecker.cs UninstallerModels.cs MftAndAppScanner.cs CrapwareBusterAndSafeMode.cs InstallMonitorEngine.cs ShieldQuarantineEngine.cs DriverChecker.UninstallerUI.cs
+    src\*.cs
 
 if %errorLevel% equ 0 (
-    echo [OK] Bien dich thanh cong! DriverChecker.exe da san sang.
-    copy /Y DriverChecker.exe Release\DriverChecker.exe >nul
+    echo [OK] Bien dich thanh cong! File: Release\DriverChecker.exe
 ) else (
     echo [LOI] Bien dich that bai.
 )
