@@ -358,6 +358,7 @@ namespace DriverChecker
         private Button btnAutoInstallAll;
         private Button btnInstallFromFolder;
         private Button btnEnableDevice22;
+        private Button btnRemoveDevice;
         private Button btnScanMissing;
         private Button btnPillAllHw;
         private Button btnPillMissingHw;
@@ -1311,7 +1312,7 @@ namespace DriverChecker
 
             Panel topBar = new Panel();
             topBar.Dock = DockStyle.Top;
-            topBar.Height = 114;
+            topBar.Height = 122;
             topBar.BackColor = CardBg;
             topBar.Padding = new Padding(14, 8, 14, 8);
             topBar.Paint += delegate(object s, PaintEventArgs e)
@@ -1320,27 +1321,27 @@ namespace DriverChecker
                     e.Graphics.DrawLine(pen, 0, topBar.Height - 1, topBar.Width, topBar.Height - 1);
             };
 
-            // Hàng 1: Tiêu đề + Các nút hành động góc phải
+            // Hàng 1: Tiêu đề + Mô tả (trên) & Các nút hành động (dưới, không đè chữ)
             Label lblTitle = new Label();
             lblTitle.Text = "Cập nhật & Nạp Driver";
             lblTitle.Font = new Font("Segoe UI", 13f, FontStyle.Bold);
             lblTitle.ForeColor = TextPrimary;
-            lblTitle.Location = new Point(14, 7);
+            lblTitle.Location = new Point(14, 5);
             lblTitle.AutoSize = true;
             lblTitle.UseMnemonic = false;
 
             Label lblSub = new Label();
-            lblSub.Text = "Quét bản cập nhật Windows Update, phát hiện chấm than vàng / mã 22 & nạp .CAB tự động.";
+            lblSub.Text = "Quét bản cập nhật Windows Update, phát hiện chấm than vàng / mã 22, bật/gỡ thiết bị & nạp .CAB tự động.";
             lblSub.Font = new Font("Segoe UI", 8.5f);
             lblSub.ForeColor = TextSecondary;
-            lblSub.Location = new Point(15, 33);
+            lblSub.Location = new Point(15, 28);
             lblSub.AutoSize = true;
             lblSub.UseMnemonic = false;
 
             btnScanMissing = CreateButton("Quét & Kiểm tra", PrimaryColor, true);
             btnScanMissing.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            btnScanMissing.Size = new Size(128, 34);
-            btnScanMissing.Location = new Point(topBar.Width - 690, 9);
+            btnScanMissing.Size = new Size(128, 30);
+            btnScanMissing.Location = new Point(topBar.Width - 690, 49);
             btnScanMissing.Click += async delegate(object s, EventArgs e)
             {
                 await ScanMissingDevicesAsync(false);
@@ -1348,8 +1349,8 @@ namespace DriverChecker
 
             btnAutoInstallAll = CreateButton("⚡ Cài / Nạp đã chọn", Color.FromArgb(220, 38, 38), true);
             btnAutoInstallAll.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            btnAutoInstallAll.Size = new Size(178, 34);
-            btnAutoInstallAll.Location = new Point(topBar.Width - 555, 9);
+            btnAutoInstallAll.Size = new Size(178, 30);
+            btnAutoInstallAll.Location = new Point(topBar.Width - 555, 49);
             btnAutoInstallAll.Click += async delegate(object s, EventArgs e)
             {
                 await AutoInstallAllMissingDriversAsync();
@@ -1357,8 +1358,8 @@ namespace DriverChecker
 
             btnInstallFromFolder = CreateButton("Nạp từ File / Folder", Color.FromArgb(14, 116, 144), true);
             btnInstallFromFolder.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            btnInstallFromFolder.Size = new Size(158, 34);
-            btnInstallFromFolder.Location = new Point(topBar.Width - 370, 9);
+            btnInstallFromFolder.Size = new Size(158, 30);
+            btnInstallFromFolder.Location = new Point(topBar.Width - 370, 49);
             btnInstallFromFolder.Click += async delegate(object s, EventArgs e)
             {
                 await InstallDriverFromLocalSourceAsync();
@@ -1366,8 +1367,8 @@ namespace DriverChecker
 
             btnOpenMbSupport = CreateButton("Driver Mainboard", Color.FromArgb(22, 163, 74), true);
             btnOpenMbSupport.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            btnOpenMbSupport.Size = new Size(192, 34);
-            btnOpenMbSupport.Location = new Point(topBar.Width - 205, 9);
+            btnOpenMbSupport.Size = new Size(192, 30);
+            btnOpenMbSupport.Location = new Point(topBar.Width - 205, 49);
             btnOpenMbSupport.Click += async delegate(object s, EventArgs e)
             {
                 string mbText = (!string.IsNullOrEmpty(mainboardProduct)) ? mainboardProduct : "Bo mạch chủ";
@@ -1392,16 +1393,16 @@ namespace DriverChecker
 
             topBar.Resize += delegate(object s, EventArgs e)
             {
-                btnOpenMbSupport.Location = new Point(topBar.Width - 205, 9);
-                btnInstallFromFolder.Location = new Point(topBar.Width - 370, 9);
-                btnAutoInstallAll.Location = new Point(topBar.Width - 555, 9);
-                btnScanMissing.Location = new Point(topBar.Width - 690, 9);
+                btnOpenMbSupport.Location = new Point(topBar.Width - 205, 49);
+                btnInstallFromFolder.Location = new Point(topBar.Width - 370, 49);
+                btnAutoInstallAll.Location = new Point(topBar.Width - 555, 49);
+                btnScanMissing.Location = new Point(topBar.Width - 690, 49);
             };
 
             // Hàng 2: 4 Filter Pills (Tất cả / Thiếu Driver / Có bản mới / Mã 22) + Nhóm + Lọc + Tra ID
             btnPillAllHw = CreateButton("Tất cả (0)", Color.FromArgb(51, 65, 85), false);
-            btnPillAllHw.Location = new Point(12, 70);
-            btnPillAllHw.Size = new Size(92, 30);
+            btnPillAllHw.Location = new Point(12, 85);
+            btnPillAllHw.Size = new Size(92, 29);
             btnPillAllHw.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
             btnPillAllHw.Click += delegate(object s, EventArgs e)
             {
@@ -1411,8 +1412,8 @@ namespace DriverChecker
             };
 
             btnPillMissingHw = CreateButton("Thiếu Driver (0)", PrimaryColor, true);
-            btnPillMissingHw.Location = new Point(108, 70);
-            btnPillMissingHw.Size = new Size(118, 30);
+            btnPillMissingHw.Location = new Point(108, 85);
+            btnPillMissingHw.Size = new Size(118, 29);
             btnPillMissingHw.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
             btnPillMissingHw.Click += delegate(object s, EventArgs e)
             {
@@ -1422,8 +1423,8 @@ namespace DriverChecker
             };
 
             btnPillUpdateHw = CreateButton("Có bản mới (0)", Color.FromArgb(51, 65, 85), true);
-            btnPillUpdateHw.Location = new Point(230, 70);
-            btnPillUpdateHw.Size = new Size(118, 30);
+            btnPillUpdateHw.Location = new Point(230, 85);
+            btnPillUpdateHw.Size = new Size(118, 29);
             btnPillUpdateHw.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
             btnPillUpdateHw.Click += delegate(object s, EventArgs e)
             {
@@ -1433,8 +1434,8 @@ namespace DriverChecker
             };
 
             btnPillDisabledHw = CreateButton("Mã 22 - Tắt (0)", Color.FromArgb(51, 65, 85), false);
-            btnPillDisabledHw.Location = new Point(352, 70);
-            btnPillDisabledHw.Size = new Size(116, 30);
+            btnPillDisabledHw.Location = new Point(352, 85);
+            btnPillDisabledHw.Size = new Size(116, 29);
             btnPillDisabledHw.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
             btnPillDisabledHw.Click += delegate(object s, EventArgs e)
             {
@@ -1445,7 +1446,7 @@ namespace DriverChecker
 
             Label lblGroup = new Label();
             lblGroup.Text = "Nhóm:";
-            lblGroup.Location = new Point(474, 77);
+            lblGroup.Location = new Point(474, 92);
             lblGroup.AutoSize = true;
             lblGroup.Font = new Font("Segoe UI", 8.5f);
             lblGroup.ForeColor = TextSecondary;
@@ -1453,7 +1454,7 @@ namespace DriverChecker
             cboGroupMissing = new ComboBox();
             cboGroupMissing.DropDownStyle = ComboBoxStyle.DropDownList;
             cboGroupMissing.Font = new Font("Segoe UI", 8.8f);
-            cboGroupMissing.Location = new Point(518, 73);
+            cboGroupMissing.Location = new Point(518, 88);
             cboGroupMissing.Size = new Size(106, 26);
             cboGroupMissing.Items.AddRange(new object[] { "Trạng thái", "Hãng sản xuất", "Không nhóm" });
             cboGroupMissing.SelectedIndex = 0;
@@ -1464,14 +1465,14 @@ namespace DriverChecker
 
             Label lblFilterHw = new Label();
             lblFilterHw.Text = "Lọc:";
-            lblFilterHw.Location = new Point(630, 77);
+            lblFilterHw.Location = new Point(630, 92);
             lblFilterHw.AutoSize = true;
             lblFilterHw.Font = new Font("Segoe UI", 8.5f);
             lblFilterHw.ForeColor = TextSecondary;
 
             txtFilterMissing = new TextBox();
             txtFilterMissing.Font = new Font("Segoe UI", 9f);
-            txtFilterMissing.Location = new Point(658, 74);
+            txtFilterMissing.Location = new Point(658, 89);
             txtFilterMissing.Size = new Size(110, 26);
             txtFilterMissing.TextChanged += delegate(object s, EventArgs e)
             {
@@ -1480,12 +1481,12 @@ namespace DriverChecker
 
             txtManualHwId = new TextBox();
             txtManualHwId.Font = new Font("Segoe UI", 9f);
-            txtManualHwId.Location = new Point(774, 74);
+            txtManualHwId.Location = new Point(774, 89);
             txtManualHwId.Size = new Size(112, 26);
 
             btnManualLookup = new Button();
             btnManualLookup.Text = "Tra mã ID";
-            btnManualLookup.Location = new Point(890, 72);
+            btnManualLookup.Location = new Point(890, 87);
             btnManualLookup.Size = new Size(74, 28);
             btnManualLookup.FlatStyle = FlatStyle.Flat;
             btnManualLookup.FlatAppearance.BorderColor = PrimaryColor;
@@ -1590,7 +1591,7 @@ namespace DriverChecker
 
             btnDirectInstallCab = CreateButton("⚡ Cài / Nạp dòng này", Color.FromArgb(220, 38, 38), true);
             btnDirectInstallCab.Location = new Point(0, 4);
-            btnDirectInstallCab.Size = new Size(162, 35);
+            btnDirectInstallCab.Size = new Size(150, 35);
             btnDirectInstallCab.Enabled = false;
             btnDirectInstallCab.Click += async delegate(object s, EventArgs e)
             {
@@ -1598,17 +1599,26 @@ namespace DriverChecker
             };
 
             btnEnableDevice22 = CreateButton("Bật (Mã 22)", Color.FromArgb(217, 119, 6), true);
-            btnEnableDevice22.Location = new Point(168, 4);
-            btnEnableDevice22.Size = new Size(112, 35);
+            btnEnableDevice22.Location = new Point(155, 4);
+            btnEnableDevice22.Size = new Size(96, 35);
             btnEnableDevice22.Enabled = false;
             btnEnableDevice22.Click += async delegate(object s, EventArgs e)
             {
                 await EnableSelectedDisabledDeviceAsync();
             };
 
+            btnRemoveDevice = CreateButton("Gỡ thiết bị", Color.FromArgb(185, 28, 28), true);
+            btnRemoveDevice.Location = new Point(256, 4);
+            btnRemoveDevice.Size = new Size(96, 35);
+            btnRemoveDevice.Enabled = false;
+            btnRemoveDevice.Click += async delegate(object s, EventArgs e)
+            {
+                await RemoveSelectedHardwareDevicesAsync();
+            };
+
             btnChipsetDriver = CreateButton("⚡ Cài Chipset Hãng", Color.FromArgb(22, 163, 74), true);
-            btnChipsetDriver.Location = new Point(286, 4);
-            btnChipsetDriver.Size = new Size(150, 35);
+            btnChipsetDriver.Location = new Point(357, 4);
+            btnChipsetDriver.Size = new Size(134, 35);
             btnChipsetDriver.Click += async delegate(object s, EventArgs e)
             {
                 await AutoInstallChipsetDriversAsync();
@@ -1616,8 +1626,8 @@ namespace DriverChecker
 
             btnOpenDeviceManager = new Button();
             btnOpenDeviceManager.Text = "Device Mgr";
-            btnOpenDeviceManager.Location = new Point(442, 4);
-            btnOpenDeviceManager.Size = new Size(98, 35);
+            btnOpenDeviceManager.Location = new Point(496, 4);
+            btnOpenDeviceManager.Size = new Size(86, 35);
             btnOpenDeviceManager.FlatStyle = FlatStyle.Flat;
             btnOpenDeviceManager.FlatAppearance.BorderColor = CardBorder;
             btnOpenDeviceManager.Font = new Font("Segoe UI", 8.6f);
@@ -1628,8 +1638,8 @@ namespace DriverChecker
             };
 
             btnOpenMsCatalog = CreateButton("Web Catalog", PrimaryColor, false);
-            btnOpenMsCatalog.Location = new Point(546, 4);
-            btnOpenMsCatalog.Size = new Size(106, 35);
+            btnOpenMsCatalog.Location = new Point(587, 4);
+            btnOpenMsCatalog.Size = new Size(92, 35);
             btnOpenMsCatalog.Enabled = false;
             btnOpenMsCatalog.Click += delegate(object s, EventArgs e)
             {
@@ -1641,8 +1651,8 @@ namespace DriverChecker
 
             btnOpenGoogleSearch = new Button();
             btnOpenGoogleSearch.Text = "Tìm Google";
-            btnOpenGoogleSearch.Location = new Point(658, 4);
-            btnOpenGoogleSearch.Size = new Size(92, 35);
+            btnOpenGoogleSearch.Location = new Point(684, 4);
+            btnOpenGoogleSearch.Size = new Size(86, 35);
             btnOpenGoogleSearch.FlatStyle = FlatStyle.Flat;
             btnOpenGoogleSearch.FlatAppearance.BorderColor = CardBorder;
             btnOpenGoogleSearch.Font = new Font("Segoe UI", 8.6f);
@@ -1658,8 +1668,8 @@ namespace DriverChecker
 
             btnCopyHwId = new Button();
             btnCopyHwId.Text = "Copy HWID";
-            btnCopyHwId.Location = new Point(756, 4);
-            btnCopyHwId.Size = new Size(92, 35);
+            btnCopyHwId.Location = new Point(775, 4);
+            btnCopyHwId.Size = new Size(82, 35);
             btnCopyHwId.FlatStyle = FlatStyle.Flat;
             btnCopyHwId.FlatAppearance.BorderColor = CardBorder;
             btnCopyHwId.Font = new Font("Segoe UI", 8.6f);
@@ -1681,8 +1691,8 @@ namespace DriverChecker
 
             btnExportReport = new Button();
             btnExportReport.Text = "Xuất báo cáo";
-            btnExportReport.Location = new Point(854, 4);
-            btnExportReport.Size = new Size(102, 35);
+            btnExportReport.Location = new Point(862, 4);
+            btnExportReport.Size = new Size(92, 35);
             btnExportReport.FlatStyle = FlatStyle.Flat;
             btnExportReport.FlatAppearance.BorderColor = CardBorder;
             btnExportReport.Font = new Font("Segoe UI", 8.6f);
@@ -1691,6 +1701,7 @@ namespace DriverChecker
 
             rowActionBtns.Controls.Add(btnDirectInstallCab);
             rowActionBtns.Controls.Add(btnEnableDevice22);
+            rowActionBtns.Controls.Add(btnRemoveDevice);
             rowActionBtns.Controls.Add(btnChipsetDriver);
             rowActionBtns.Controls.Add(btnOpenDeviceManager);
             rowActionBtns.Controls.Add(btnOpenMsCatalog);
@@ -1893,6 +1904,106 @@ namespace DriverChecker
 
             prgMissing.Visible = false;
             MessageBox.Show(string.Format("Đã kích hoạt bật lại {0}/{1} thiết bị thành công!", okCnt, targets.Count), "Hoàn tất", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            await ScanMissingDevicesAsync(false);
+        }
+
+        private async Task RemoveSelectedHardwareDevicesAsync()
+        {
+            var targets = new List<MissingDeviceItem>();
+            foreach (ListViewItem lvi in lvMissingDevices.Items)
+            {
+                if (lvi.Checked)
+                {
+                    var d = lvi.Tag as MissingDeviceItem;
+                    if (d != null && !string.IsNullOrEmpty(d.DeviceID))
+                        targets.Add(d);
+                }
+            }
+            if (targets.Count == 0 && currentSelectedMissing != null && !string.IsNullOrEmpty(currentSelectedMissing.DeviceID))
+            {
+                targets.Add(currentSelectedMissing);
+            }
+
+            if (targets.Count == 0)
+            {
+                MessageBox.Show("Vui lòng tích chọn hoặc bấm vào thiết bị (vd: thiết bị ảo bị tắt Mã 22) cần gỡ bỏ!", "Thông báo");
+                return;
+            }
+
+            string previewNames = string.Join("\n- ", targets.Select(t => t.Name + " (" + t.CleanHwId + ")").Take(6).ToArray());
+            DialogResult dr = MessageBox.Show(
+                string.Format("Bạn muốn gỡ bỏ {0} thiết bị sau khỏi Device Manager?\n- {1}\n\n" +
+                              "- Chọn 'Yes': Gỡ thiết bị VÀ xóa luôn gói Driver oem*.inf gốc khỏi Driver Store (khuyên dùng cho thiết bị ảo thừa để Windows không tự tạo lại).\n" +
+                              "- Chọn 'No': Chỉ gỡ thiết bị khỏi Device Manager (giữ lại file driver).\n" +
+                              "- Chọn 'Cancel': Hủy.", targets.Count, previewNames),
+                "Xác nhận Gỡ thiết bị & Driver",
+                MessageBoxButtons.YesNoCancel,
+                MessageBoxIcon.Warning);
+
+            if (dr == DialogResult.Cancel) return;
+            bool deleteInfToo = (dr == DialogResult.Yes);
+
+            btnRemoveDevice.Enabled = false;
+            btnEnableDevice22.Enabled = false;
+            prgMissing.Visible = true;
+            prgMissing.Style = ProgressBarStyle.Marquee;
+            lblSelectedHwIdInfo.Text = "Đang gỡ thiết bị khỏi Windows Device Manager (PnPUtil)...";
+
+            int okCnt = 0;
+            int failCnt = 0;
+            int infDeleted = 0;
+
+            await Task.Run(new Action(delegate()
+            {
+                var devInfMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                if (deleteInfToo)
+                {
+                    try
+                    {
+                        using (var s = new ManagementObjectSearcher("SELECT DeviceID, InfName FROM Win32_PnPSignedDriver"))
+                        {
+                            foreach (ManagementObject obj in s.Get())
+                            {
+                                string did = (obj["DeviceID"] ?? "").ToString().Trim();
+                                string inf = (obj["InfName"] ?? "").ToString().Trim();
+                                if (!string.IsNullOrEmpty(did) && inf.StartsWith("oem", StringComparison.OrdinalIgnoreCase))
+                                    devInfMap[did] = inf;
+                            }
+                        }
+                    }
+                    catch { }
+                }
+
+                foreach (var t in targets)
+                {
+                    try
+                    {
+                        int code = RunHiddenCmd("pnputil.exe", string.Format("/remove-device \"{0}\" /subtree", t.DeviceID));
+                        if (code != 0 && code != 3010)
+                            code = RunHiddenCmd("pnputil.exe", string.Format("/remove-device \"{0}\"", t.DeviceID));
+
+                        string infName;
+                        if (deleteInfToo && devInfMap.TryGetValue(t.DeviceID, out infName))
+                        {
+                            int dCode = RunHiddenCmd("pnputil.exe", string.Format("/delete-driver {0} /uninstall /force", infName));
+                            if (dCode == 0 || dCode == 3010) infDeleted++;
+                        }
+
+                        if (code == 0 || code == 3010) okCnt++;
+                        else failCnt++;
+                    }
+                    catch { failCnt++; }
+                }
+            }));
+
+            prgMissing.Visible = false;
+            btnRemoveDevice.Enabled = true;
+
+            MessageBox.Show(
+                string.Format("Hoàn tất gỡ thiết bị!\n- Đã gỡ thành công: {0}/{1}\n- Thất bại: {2}\n- Gói Driver OEM đã xóa khỏi Store: {3}",
+                    okCnt, targets.Count, failCnt, infDeleted),
+                "Kết quả Gỡ thiết bị", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
             await ScanMissingDevicesAsync(false);
         }
 
@@ -2697,6 +2808,7 @@ namespace DriverChecker
                     btnDirectInstallCab.Enabled = false;
                 }
                 if (btnEnableDevice22 != null) btnEnableDevice22.Enabled = false;
+                if (btnRemoveDevice != null) btnRemoveDevice.Enabled = false;
                 if (btnOpenMsCatalog != null) btnOpenMsCatalog.Enabled = false;
                 if (btnOpenGoogleSearch != null) btnOpenGoogleSearch.Enabled = false;
                 if (btnCopyHwId != null) btnCopyHwId.Enabled = false;
@@ -2723,6 +2835,7 @@ namespace DriverChecker
 
             if (btnDirectInstallCab != null) btnDirectInstallCab.Enabled = true;
             if (btnEnableDevice22 != null) btnEnableDevice22.Enabled = (item.ErrorCode == 22);
+            if (btnRemoveDevice != null) btnRemoveDevice.Enabled = !string.IsNullOrEmpty(item.DeviceID);
             if (btnOpenMsCatalog != null) btnOpenMsCatalog.Enabled = !string.IsNullOrEmpty(item.CatalogUrl);
             if (btnOpenGoogleSearch != null) btnOpenGoogleSearch.Enabled = !string.IsNullOrEmpty(item.GoogleUrl);
             if (btnCopyHwId != null) btnCopyHwId.Enabled = !string.IsNullOrEmpty(item.CleanHwId);
@@ -5333,7 +5446,19 @@ namespace DriverChecker
                         var p = Process.Start(psi);
                         p.WaitForExit();
 
-                        if (p.ExitCode == 0 || p.ExitCode == 3010)
+                        int exitCode = p.ExitCode;
+                        if (exitCode != 0 && exitCode != 3010 && flags == "/force")
+                        {
+                            // Thiết bị đang tắt (Mã 22) hoặc ảo vẫn giữ khóa .inf -> thử gỡ kèm /uninstall /force
+                            var psi2 = new ProcessStartInfo("pnputil.exe", string.Format("/delete-driver {0} /uninstall /force", drv.InfName));
+                            psi2.UseShellExecute = false;
+                            psi2.CreateNoWindow = true;
+                            var p2 = Process.Start(psi2);
+                            p2.WaitForExit();
+                            exitCode = p2.ExitCode;
+                        }
+
+                        if (exitCode == 0 || exitCode == 3010)
                         {
                             deleted++;
                             freedBytes += drv.SizeBytes;
