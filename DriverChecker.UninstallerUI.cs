@@ -38,7 +38,7 @@ namespace DriverChecker
         // Sub-tab 1 controls (Apps)
         private TextBox txtUninstSearch;
         private Label lblMftStatusBadge;
-        private Button btnUninstAll, btnUninstPup, btnUninstWin32, btnUninstAppx, btnUninstSteam, btnUninstPortable, btnUninstGhost;
+        private Button btnUninstAll, btnUninstMainboard, btnUninstPup, btnUninstWin32, btnUninstAppx, btnUninstSteam, btnUninstPortable, btnUninstGhost;
         private ListView lvInstalledApps;
         private Label lblUninstStatus;
 
@@ -56,7 +56,7 @@ namespace DriverChecker
         // Sub-tab 4 controls (Quarantine, 4-Layer Shield, Safe Mode / WinPE)
         private ListView lvQuarantine, lvShieldRules;
         private TextBox txtShieldExe, txtShieldPath;
-        private CheckBox chkWatchdogStartup;
+        private CheckBox chkWatchdogStartup, chkWpbtBlock;
         private Label lblWinPeBadge;
 
         private void BuildDeepUninstallerPage(Panel page)
@@ -209,19 +209,19 @@ namespace DriverChecker
 
             txtUninstSearch = new TextBox();
             txtUninstSearch.Location = new Point(78, 11);
-            txtUninstSearch.Size = new Size(250, 26);
+            txtUninstSearch.Size = new Size(195, 26);
             txtUninstSearch.Font = new Font("Segoe UI", 9.5f);
             txtUninstSearch.TextChanged += delegate(object s, EventArgs e) { RenderInstalledAppsList(); };
 
             Button btnScanApps = new Button();
             btnScanApps.Text = "Quét lại ($MFT + Đa nguồn)";
-            btnScanApps.Location = new Point(338, 9);
-            btnScanApps.Size = new Size(195, 30);
+            btnScanApps.Location = new Point(280, 9);
+            btnScanApps.Size = new Size(180, 30);
             btnScanApps.FlatStyle = FlatStyle.Flat;
             btnScanApps.FlatAppearance.BorderSize = 0;
             btnScanApps.BackColor = PrimaryColor;
             btnScanApps.ForeColor = Color.White;
-            btnScanApps.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+            btnScanApps.Font = new Font("Segoe UI", 8.8f, FontStyle.Bold);
             btnScanApps.Tag = "SOLID_BTN";
             btnScanApps.Cursor = Cursors.Hand;
             btnScanApps.UseMnemonic = false;
@@ -229,40 +229,55 @@ namespace DriverChecker
 
             Button btnScanOrphans = new Button();
             btnScanOrphans.Text = "Quét Tàn dư mồ côi";
-            btnScanOrphans.Location = new Point(542, 9);
-            btnScanOrphans.Size = new Size(155, 30);
+            btnScanOrphans.Location = new Point(466, 9);
+            btnScanOrphans.Size = new Size(140, 30);
             btnScanOrphans.FlatStyle = FlatStyle.Flat;
             btnScanOrphans.FlatAppearance.BorderColor = CardBorder;
-            btnScanOrphans.Font = new Font("Segoe UI", 8.8f);
+            btnScanOrphans.Font = new Font("Segoe UI", 8.6f);
             btnScanOrphans.Cursor = Cursors.Hand;
             btnScanOrphans.UseMnemonic = false;
             btnScanOrphans.Click += async delegate(object s, EventArgs e) { await ScanOrphanRemnantsAsync(); };
 
             Button btnScanHijack = new Button();
-            btnScanHijack.Text = "Quét Hijack / WMI / Hosts";
-            btnScanHijack.Location = new Point(705, 9);
-            btnScanHijack.Size = new Size(180, 30);
+            btnScanHijack.Text = "Quét Hijack / WMI";
+            btnScanHijack.Location = new Point(612, 9);
+            btnScanHijack.Size = new Size(158, 30);
             btnScanHijack.FlatStyle = FlatStyle.Flat;
             btnScanHijack.FlatAppearance.BorderColor = CardBorder;
-            btnScanHijack.Font = new Font("Segoe UI", 8.8f);
+            btnScanHijack.Font = new Font("Segoe UI", 8.6f);
             btnScanHijack.Cursor = Cursors.Hand;
             btnScanHijack.UseMnemonic = false;
             btnScanHijack.Click += async delegate(object s, EventArgs e) { await ScanHijacksOnlyAsync(); };
 
+            Button btnCleanMainboard = new Button();
+            btnCleanMainboard.Text = "Gỡ sạch App Main";
+            btnCleanMainboard.Location = new Point(776, 9);
+            btnCleanMainboard.Size = new Size(155, 30);
+            btnCleanMainboard.FlatStyle = FlatStyle.Flat;
+            btnCleanMainboard.FlatAppearance.BorderSize = 0;
+            btnCleanMainboard.BackColor = Color.FromArgb(217, 119, 6);
+            btnCleanMainboard.ForeColor = Color.White;
+            btnCleanMainboard.Font = new Font("Segoe UI", 8.8f, FontStyle.Bold);
+            btnCleanMainboard.Tag = "SOLID_BTN";
+            btnCleanMainboard.Cursor = Cursors.Hand;
+            btnCleanMainboard.UseMnemonic = false;
+            btnCleanMainboard.Click += async delegate(object s, EventArgs e) { await CleanMainboardBloatwareAsync(); };
+
             // Row 2: Filter Pills
             int px = 18;
-            btnUninstAll = CreateFilterPillBtn("Tất cả", px, 47, 100, "ALL"); px += 106;
-            btnUninstPup = CreateFilterPillBtn("Nghi ngờ PUP/Crack", px, 47, 155, "PUP"); px += 161;
-            btnUninstWin32 = CreateFilterPillBtn("Win32", px, 47, 92, "WIN32"); px += 98;
-            btnUninstAppx = CreateFilterPillBtn("Store/AppX", px, 47, 112, "APPX"); px += 118;
-            btnUninstSteam = CreateFilterPillBtn("Steam/Scoop", px, 47, 118, "STEAM"); px += 124;
-            btnUninstPortable = CreateFilterPillBtn("Portable", px, 47, 102, "PORTABLE"); px += 108;
-            btnUninstGhost = CreateFilterPillBtn("Bóng ma", px, 47, 108, "GHOST");
+            btnUninstAll = CreateFilterPillBtn("Tất cả", px, 47, 95, "ALL"); px += 100;
+            btnUninstMainboard = CreateFilterPillBtn("App Mainboard", px, 47, 134, "MAINBOARD"); px += 139;
+            btnUninstPup = CreateFilterPillBtn("PUP/Crack", px, 47, 116, "PUP"); px += 121;
+            btnUninstWin32 = CreateFilterPillBtn("Win32", px, 47, 88, "WIN32"); px += 93;
+            btnUninstAppx = CreateFilterPillBtn("Store/AppX", px, 47, 106, "APPX"); px += 111;
+            btnUninstSteam = CreateFilterPillBtn("Steam/Scoop", px, 47, 108, "STEAM"); px += 113;
+            btnUninstPortable = CreateFilterPillBtn("Portable", px, 47, 92, "PORTABLE"); px += 97;
+            btnUninstGhost = CreateFilterPillBtn("Bóng ma", px, 47, 96, "GHOST");
 
             topTools.Controls.AddRange(new Control[]
             {
-                lblSearch, txtUninstSearch, btnScanApps, btnScanOrphans, btnScanHijack,
-                btnUninstAll, btnUninstPup, btnUninstWin32, btnUninstAppx, btnUninstSteam, btnUninstPortable, btnUninstGhost
+                lblSearch, txtUninstSearch, btnScanApps, btnScanOrphans, btnScanHijack, btnCleanMainboard,
+                btnUninstAll, btnUninstMainboard, btnUninstPup, btnUninstWin32, btnUninstAppx, btnUninstSteam, btnUninstPortable, btnUninstGhost
             });
 
             lvInstalledApps = new ListView();
@@ -759,7 +774,7 @@ namespace DriverChecker
 
             Panel sTools = new Panel();
             sTools.Dock = DockStyle.Top;
-            sTools.Height = 96;
+            sTools.Height = 122;
             sTools.Tag = "PAGE_BG";
 
             Label lblS = new Label();
@@ -865,10 +880,20 @@ namespace DriverChecker
                 MessageBox.Show("Đã đảm bảo cấu hình bcdedit ở chế độ Windows bình thường.", "Safe Mode Guard");
             };
 
+            chkWpbtBlock = new CheckBox();
+            chkWpbtBlock.Text = "Chặn BIOS / Hãng Mainboard tự cài lại phần mềm khi khởi động (WPBT DisableWpbtExecution=1)";
+            chkWpbtBlock.Location = new Point(0, 94);
+            chkWpbtBlock.AutoSize = true;
+            chkWpbtBlock.Checked = SafeModeWinPeHelper.IsWpbtBlocked();
+            chkWpbtBlock.CheckedChanged += delegate(object s, EventArgs e)
+            {
+                SafeModeWinPeHelper.SetWpbtBlock(chkWpbtBlock.Checked);
+            };
+
             sTools.Controls.AddRange(new Control[]
             {
                 lblS, lblExe, txtShieldExe, lblPth, txtShieldPath, btnAddShield, btnRmShield,
-                chkWatchdogStartup, btnWinPeHive, btnRestoreNormalBoot
+                chkWatchdogStartup, btnWinPeHive, btnRestoreNormalBoot, chkWpbtBlock
             });
 
             lvShieldRules = new ListView();
@@ -955,6 +980,7 @@ namespace DriverChecker
             if (btnUninstAll == null) return;
             var map = new Dictionary<string, Tuple<Button, string, int>>();
             map["ALL"] = Tuple.Create(btnUninstAll, "Tất cả", installedAppsList.Count);
+            map["MAINBOARD"] = Tuple.Create(btnUninstMainboard, "App Mainboard", installedAppsList.Count(a => a.IsMainboardBloatware));
             map["PUP"] = Tuple.Create(btnUninstPup, "PUP/Crack", installedAppsList.Count(a => a.RiskScore >= 25));
             map["WIN32"] = Tuple.Create(btnUninstWin32, "Win32", installedAppsList.Count(a => a.SourceType == "Win32" || a.SourceType == "WinPE Offline"));
             map["APPX"] = Tuple.Create(btnUninstAppx, "Store/AppX", installedAppsList.Count(a => a.SourceType == "Store/AppX"));
@@ -967,7 +993,9 @@ namespace DriverChecker
                 Button b = kv.Value.Item1;
                 b.Text = string.Format("{0} ({1})", kv.Value.Item2, kv.Value.Item3);
                 bool active = (currentAppFilterMode == kv.Key);
-                b.BackColor = active ? (kv.Key == "PUP" ? Color.FromArgb(220, 38, 38) : PrimaryColor) : (isDarkMode ? Color.FromArgb(30, 41, 59) : Color.FromArgb(241, 245, 249));
+                b.BackColor = active
+                    ? (kv.Key == "PUP" ? Color.FromArgb(220, 38, 38) : (kv.Key == "MAINBOARD" ? Color.FromArgb(217, 119, 6) : PrimaryColor))
+                    : (isDarkMode ? Color.FromArgb(30, 41, 59) : Color.FromArgb(241, 245, 249));
                 b.ForeColor = active ? Color.White : TextPrimary;
             }
         }
@@ -981,6 +1009,7 @@ namespace DriverChecker
 
             foreach (var app in installedAppsList)
             {
+                if (currentAppFilterMode == "MAINBOARD" && !app.IsMainboardBloatware) continue;
                 if (currentAppFilterMode == "PUP" && app.RiskScore < 25) continue;
                 if (currentAppFilterMode == "WIN32" && app.SourceType != "Win32" && app.SourceType != "WinPE Offline") continue;
                 if (currentAppFilterMode == "APPX" && app.SourceType != "Store/AppX") continue;
@@ -1243,6 +1272,72 @@ namespace DriverChecker
                 }
             }
             catch { }
+        }
+
+        private async Task CleanMainboardBloatwareAsync()
+        {
+            if (installedAppsList.Count == 0) await ScanInstalledAppsAsync(false);
+
+            var mbApps = installedAppsList.Where(a => a.IsMainboardBloatware).ToList();
+            if (mbApps.Count == 0)
+            {
+                currentAppFilterMode = "MAINBOARD";
+                UpdateAppFilterPillStyles();
+                RenderInstalledAppsList();
+
+                if (!SafeModeWinPeHelper.IsWpbtBlocked())
+                {
+                    if (MessageBox.Show("Không phát hiện phần mềm rác từ hãng Mainboard (ASUS Armoury Crate / Gigabyte GCC / MSI Center / ASRock...) nào đang cài.\n\nBạn có muốn bật lá chắn chặn BIOS/Main tự động cài lại app qua WPBT (DisableWpbtExecution=1) không?",
+                        "App hãng Mainboard", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                    {
+                        SafeModeWinPeHelper.SetWpbtBlock(true);
+                        if (chkWpbtBlock != null) chkWpbtBlock.Checked = true;
+                        MessageBox.Show("Đã bật chặn BIOS WPBT tự cài lại phần mềm hãng Mainboard!", "Thành công");
+                    }
+                }
+                else
+                {
+                    MessageBox.Show("Máy sạch 100% App rác hãng Mainboard và đã bật sẵn chặn cài lại qua BIOS (WPBT).", "App hãng Mainboard");
+                }
+                return;
+            }
+
+            string names = string.Join("\n- ", mbApps.Select(a => a.Name).ToArray());
+            if (MessageBox.Show(string.Format("Phát hiện {0} app / service hãng Mainboard:\n- {1}\n\nTiến hành Cưỡng bức diệt tiến trình, xóa Service/Driver RGB & quét tàn dư (kèm tùy chọn chặn BIOS tự cài lại WPBT)?", mbApps.Count, names),
+                "Gỡ sạch App hãng Mainboard", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                return;
+
+            var summary = new UninstallSessionSummary
+            {
+                TargetAppName = "App hãng Mainboard (" + string.Join(", ", mbApps.Select(a => a.Name).Take(3).ToArray()) + ")",
+                ModeUsed = "Mainboard Bloatware Buster",
+                StartedAt = DateTime.Now
+            };
+
+            lblUninstStatus.Text = "Đang diệt tiến trình, Service/Driver hãng Mainboard & quét tàn dư...";
+
+            var remnants = await Task.Run(new Func<List<RemnantItem>>(delegate()
+            {
+                var allRem = new List<RemnantItem>();
+                foreach (var app in mbApps)
+                {
+                    summary.ProcessesKilled += CrapwareBuster.KillProcessesRelatedToApp(app, null);
+                    if (!string.IsNullOrEmpty(app.InstallLocation) && Directory.Exists(app.InstallLocation))
+                        CrapwareBuster.ForceTakeOwnershipAndGrantAcl(app.InstallLocation);
+                    allRem.AddRange(InstallMonitorEngine.ScanRemnantsForApp(app, mftSessionCache));
+                }
+                return allRem;
+            }));
+
+            // Bật chặn WPBT luôn để Mainboard không tự cài lại ở lần khởi động sau
+            SafeModeWinPeHelper.SetWpbtBlock(true);
+            SafeInvoke(delegate() { if (chkWpbtBlock != null) chkWpbtBlock.Checked = true; });
+
+            lastUninstallSummary = summary;
+            currentRemnantsList = remnants;
+            RenderRemnantsList();
+            SwitchUninstSubTab(1);
+            lblUninstStatus.Text = string.Format("Đã quét {0} dấu vết App Mainboard & bật chặn BIOS WPBT. Kiểm tra Preview rồi bấm Cách ly / Xóa!", remnants.Count);
         }
 
         private async Task ScanOrphanRemnantsAsync()

@@ -378,6 +378,27 @@ namespace DriverChecker
             UninstallerUtil.RunProcessCapture("bcdedit.exe", "/deletevalue {current} safeboot", 5000, out c);
             return c == 0;
         }
+
+        public static bool IsWpbtBlocked()
+        {
+            try
+            {
+                object val = Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager", "DisableWpbtExecution", 0);
+                return val != null && Convert.ToInt32(val) == 1;
+            }
+            catch { return false; }
+        }
+
+        public static bool SetWpbtBlock(bool enable)
+        {
+            try
+            {
+                Registry.SetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Session Manager",
+                    "DisableWpbtExecution", enable ? 1 : 0, RegistryValueKind.DWord);
+                return true;
+            }
+            catch { return false; }
+        }
     }
 
     public static class CrapwareBuster

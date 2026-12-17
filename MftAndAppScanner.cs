@@ -479,15 +479,17 @@ namespace DriverChecker
                 ScanAppXPackagesFast(apps);
             }
 
-            // 3. Steam, Scoop & thư mục Portable phổ biến
+            // 3. Steam, Scoop, thư mục Portable & Service ẩn của hãng Mainboard
             ScanSteamApps(apps, knownPaths);
             ScanScoopApps(apps, knownPaths);
             ScanPortableApps(apps, knownPaths, null);
+            ScanHiddenMainboardServices(apps);
 
-            // 4. Chấm điểm nhanh theo từ khóa/vị trí & khớp Bản khuôn gỡ nhanh
+            // 4. Chấm điểm nhanh theo từ khóa/vị trí, gắn nhãn App Mainboard & khớp Bản khuôn gỡ nhanh
             var templates = InstallMonitorEngine.LoadAllTemplates();
             foreach (var app in apps)
             {
+                TagMainboardBloatware(app);
                 ScorePupFastOnly(app);
                 var matchedTpl = InstallMonitorEngine.FindMatchingTemplate(app.Name, app.Publisher, templates);
                 if (matchedTpl != null)
@@ -997,6 +999,97 @@ namespace DriverChecker
             catch { }
         }
 
+        private static readonly Tuple<string, string>[] MainboardBloatSignatures = new Tuple<string, string>[]
+        {
+            Tuple.Create("ASUS", "armoury crate"), Tuple.Create("ASUS", "asus framework"), Tuple.Create("ASUS", "asus optimization"),
+            Tuple.Create("ASUS", "asus system control"), Tuple.Create("ASUS", "aura service"), Tuple.Create("ASUS", "aura creator"),
+            Tuple.Create("ASUS", "aura lighting"), Tuple.Create("ASUS", "aacambientlighting"), Tuple.Create("ASUS", "ai suite"),
+            Tuple.Create("ASUS", "asus grid"), Tuple.Create("ASUS", "myasus"), Tuple.Create("ASUS", "asus live update"),
+            Tuple.Create("ASUS", "gamefirst"), Tuple.Create("ASUS", "asus motherboard"), Tuple.Create("ASUS", "asuscomservice"),
+            Tuple.Create("GIGABYTE", "gigabyte control center"), Tuple.Create("GIGABYTE", "app center"), Tuple.Create("GIGABYTE", "rgb fusion"),
+            Tuple.Create("GIGABYTE", "easytune"), Tuple.Create("GIGABYTE", "aorus engine"), Tuple.Create("GIGABYTE", "gigabyte download"),
+            Tuple.Create("GIGABYTE", "@bios"), Tuple.Create("GIGABYTE", "system information viewer"), Tuple.Create("GIGABYTE", "gbt_service"),
+            Tuple.Create("MSI", "msi center"), Tuple.Create("MSI", "dragon center"), Tuple.Create("MSI", "msi sdk"),
+            Tuple.Create("MSI", "mystic light"), Tuple.Create("MSI", "msi companion"), Tuple.Create("MSI", "msi live update"),
+            Tuple.Create("MSI", "msi true color"), Tuple.Create("MSI", "nahimic"),
+            Tuple.Create("ASROCK", "polychrome"), Tuple.Create("ASROCK", "asrpolychrome"), Tuple.Create("ASROCK", "asrock app shop"),
+            Tuple.Create("ASROCK", "asrock motherboard utility"), Tuple.Create("ASROCK", "a-tuning"), Tuple.Create("ASROCK", "auto driver installer"),
+            Tuple.Create("OEM", "dell supportassist"), Tuple.Create("OEM", "mydell"), Tuple.Create("OEM", "hp support assistant"),
+            Tuple.Create("OEM", "hp wolf"), Tuple.Create("OEM", "omen gaming hub"), Tuple.Create("OEM", "lenovo vantage"),
+            Tuple.Create("OEM", "lenovo now"), Tuple.Create("OEM", "acer care center")
+        };
+
+        private static void TagMainboardBloatware(InstalledAppEntry app)
+        {
+            if (app == null) return;
+            string n = (app.Name ?? "").ToLower();
+            string p = (app.Publisher ?? "").ToLower();
+            string comb = n + " " + p + " " + (app.InstallLocation ?? "").ToLower();
+
+            foreach (var sig in MainboardBloatSignatures)
+            {
+                if (comb.Contains(sig.Item2))
+                {
+                    app.IsMainboardBloatware = true;
+                    app.MainboardVendor = sig.Item1;
+                    return;
+                }
+            }
+        }
+
+        private static void ScanHiddenMainboardServices(List<InstalledAppEntry> apps)
+        {
+            var svcTargets = new Dictionary<string, Tuple<string, string>>(StringComparer.OrdinalIgnoreCase);
+            svcTargets["ArmouryCrateService"] = Tuple.Create("ASUS", "ASUS Armoury Crate Service (Ngầm)");
+            svcTargets["AsusCertService"] = Tuple.Create("ASUS", "ASUS Cert Service (Ngầm)");
+            svcTargets["LightingService"] = Tuple.Create("ASUS", "ASUS AURA Lighting Service");
+            svcTargets["ASUSOptimization"] = Tuple.Create("ASUS", "ASUS System Optimization Service");
+            svcTargets["GBT_Service"] = Tuple.Create("GIGABYTE", "GIGABYTE Control Service (Ngầm)");
+            svcTargets["GIGABYTE Update Service"] = Tuple.Create("GIGABYTE", "GIGABYTE Auto Update Service");
+            svcTargets["MSI_Center_Service"] = Tuple.Create("MSI", "MSI Center Background Service");
+            svcTargets["MSI_Central_Service"] = Tuple.Create("MSI", "MSI Central Background Service");
+            svcTargets["Mystic_Light_Service"] = Tuple.Create("MSI", "MSI Mystic Light Service");
+            svcTargets["AsrPolychromeRGB"] = Tuple.Create("ASRock", "ASRock Polychrome RGB Service");
+            svcTargets["ASRockAutoDriverInstaller"] = Tuple.Create("ASRock", "ASRock Auto Driver Installer Service");
+
+            try
+            {
+                using (var svcRoot = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services"))
+                {
+                    if (svcRoot == null) return;
+                    foreach (var kv in svcTargets)
+                    {
+                        try
+                        {
+                            using (var sk = svcRoot.OpenSubKey(kv.Key))
+                            {
+                                if (sk == null) continue;
+                                string img = (sk.GetValue("ImagePath") ?? "").ToString().Trim().Trim('"');
+                                string exeOnly = ExtractExePath(img);
+                                string dir = "";
+                                try { if (!string.IsNullOrEmpty(exeOnly)) dir = Path.GetDirectoryName(exeOnly); } catch { }
+
+                                apps.Add(new InstalledAppEntry
+                                {
+                                    Name = kv.Value.Item2,
+                                    Publisher = kv.Value.Item1 + " Mainboard",
+                                    Version = "Service",
+                                    SourceType = "App Mainboard",
+                                    InstallLocation = dir,
+                                    ExecutablePath = exeOnly,
+                                    RegistryKeyPath = @"HKLM\SYSTEM\CurrentControlSet\Services\" + kv.Key,
+                                    IsMainboardBloatware = true,
+                                    MainboardVendor = kv.Value.Item1
+                                });
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
+        }
+
         private static void ScorePupFastOnly(InstalledAppEntry app)
         {
             int score = 0;
@@ -1025,6 +1118,12 @@ namespace DriverChecker
             {
                 score += 20;
                 reasons.Add("Nằm ở thư mục ẩn AppData/Temp");
+            }
+
+            if (app.IsMainboardBloatware)
+            {
+                if (score < 35) score = 35;
+                reasons.Add("App hãng Main (" + app.MainboardVendor + " Bloat)");
             }
 
             if (score > 100) score = 100;

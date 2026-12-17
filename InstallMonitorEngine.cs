@@ -609,7 +609,7 @@ namespace DriverChecker
         {
             try
             {
-                string marker = Path.Combine(UninstallerUtil.TemplatesRoot, "_seeded_v1.flag");
+                string marker = Path.Combine(UninstallerUtil.TemplatesRoot, "_seeded_v2.flag");
                 if (File.Exists(marker)) return;
 
                 var presets = new List<UninstallTemplate>();
@@ -665,6 +665,72 @@ namespace DriverChecker
                 iobit.FolderPatterns.Add(@"%AppData%\IObit\Driver Booster");
                 iobit.ServiceNames.Add("DriverBoosterService");
                 presets.Add(iobit);
+
+                // Bản khuôn App rác hãng Mainboard (ASUS / Gigabyte / MSI / ASRock)
+                var asusAc = new UninstallTemplate
+                {
+                    TemplateId = "builtin_asus_armoury",
+                    AppNamePattern = "Armoury Crate",
+                    PublisherPattern = "ASUS",
+                    Source = "Built-in (Mainboard)"
+                };
+                asusAc.FolderPatterns.Add(@"%ProgramFiles%\ASUS\Armoury Crate");
+                asusAc.FolderPatterns.Add(@"%ProgramFiles(x86)%\ASUS\Armoury Device");
+                asusAc.FolderPatterns.Add(@"%ProgramFiles(x86)%\LightingService");
+                asusAc.FolderPatterns.Add(@"%ProgramData%\ASUS");
+                asusAc.ServiceNames.Add("ArmouryCrateService");
+                asusAc.ServiceNames.Add("ArmouryCrateControlInterface");
+                asusAc.ServiceNames.Add("AsusCertService");
+                asusAc.ServiceNames.Add("LightingService");
+                asusAc.ServiceNames.Add("ASUSOptimization");
+                asusAc.ServiceNames.Add("AsIO3");
+                presets.Add(asusAc);
+
+                var gbtCc = new UninstallTemplate
+                {
+                    TemplateId = "builtin_gigabyte_gcc",
+                    AppNamePattern = "Gigabyte Control Center",
+                    PublisherPattern = "GIGABYTE",
+                    Source = "Built-in (Mainboard)"
+                };
+                gbtCc.FolderPatterns.Add(@"%ProgramFiles%\GIGABYTE\Control Center");
+                gbtCc.FolderPatterns.Add(@"%ProgramFiles(x86)%\GIGABYTE\AppCenter");
+                gbtCc.FolderPatterns.Add(@"%ProgramData%\GIGABYTE");
+                gbtCc.ServiceNames.Add("GBT_Service");
+                gbtCc.ServiceNames.Add("GIGABYTE Update Service");
+                gbtCc.ServiceNames.Add("gdrv2");
+                gbtCc.ServiceNames.Add("gdrv3");
+                presets.Add(gbtCc);
+
+                var msiCc = new UninstallTemplate
+                {
+                    TemplateId = "builtin_msi_center",
+                    AppNamePattern = "MSI Center",
+                    PublisherPattern = "Micro-Star",
+                    Source = "Built-in (Mainboard)"
+                };
+                msiCc.FolderPatterns.Add(@"%ProgramFiles(x86)%\MSI");
+                msiCc.FolderPatterns.Add(@"%ProgramFiles%\MSI");
+                msiCc.FolderPatterns.Add(@"%ProgramData%\MSI");
+                msiCc.ServiceNames.Add("MSI_Center_Service");
+                msiCc.ServiceNames.Add("MSI_Central_Service");
+                msiCc.ServiceNames.Add("Mystic_Light_Service");
+                msiCc.ServiceNames.Add("NTIOLib_X64");
+                msiCc.ServiceNames.Add("RTCore64");
+                presets.Add(msiCc);
+
+                var asrock = new UninstallTemplate
+                {
+                    TemplateId = "builtin_asrock_util",
+                    AppNamePattern = "ASRock",
+                    PublisherPattern = "ASRock",
+                    Source = "Built-in (Mainboard)"
+                };
+                asrock.FolderPatterns.Add(@"%ProgramFiles(x86)%\ASRock Utility");
+                asrock.FolderPatterns.Add(@"%ProgramData%\ASRock");
+                asrock.ServiceNames.Add("AsrPolychromeRGB");
+                asrock.ServiceNames.Add("ASRockAutoDriverInstaller");
+                presets.Add(asrock);
 
                 foreach (var t in presets) SaveTemplate(t);
                 File.WriteAllText(marker, DateTime.Now.ToString("o"));

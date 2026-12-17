@@ -28,6 +28,8 @@ namespace DriverChecker
         public bool HasUninstallTemplate;
         public string MatchedTemplateName;
         public bool IsOfflineHive;
+        public bool IsMainboardBloatware;
+        public string MainboardVendor;
 
         public InstalledAppEntry()
         {
@@ -50,6 +52,8 @@ namespace DriverChecker
             HasUninstallTemplate = false;
             MatchedTemplateName = "";
             IsOfflineHive = false;
+            IsMainboardBloatware = false;
+            MainboardVendor = "";
         }
     }
 
