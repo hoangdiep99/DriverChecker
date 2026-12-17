@@ -425,12 +425,15 @@ namespace DriverChecker
         private List<OemDriverItem> oemDriverList = new List<OemDriverItem>();
 
         // --- Trang 6: Cài đặt ứng dụng ---
-        private ListView lvApps;
+        private FlowLayoutPanel flpApps;
+        private TextBox txtSearchInstallerApps;
+        private readonly List<Panel> appCards = new List<Panel>();
+        private readonly List<CheckBox> appCheckBoxes = new List<CheckBox>();
+        private readonly List<Button> appQuickInstallButtons = new List<Button>();
         private Button btnInstallApps;
-        private Button btnSelectRecApps;
-        private Button btnDeselectApps;
         private ProgressBar prgApps;
         private Label lblAppStatus;
+        private bool isInstallingApps = false;
         private List<WingetApp> appList = new List<WingetApp>();
 
         // --- Trang 7: Chẩn đoán & Cứu hộ (Kỹ thuật viên) ---
@@ -648,6 +651,7 @@ namespace DriverChecker
             UpdateStoreFilterPillStyles();
             UpdateAppFilterPillStyles();
             SwitchUninstSubTab(currentUninstSubTab);
+            RefreshAppCardsVisuals();
             if (installedAppsList.Count > 0) RenderInstalledAppsList();
             if (currentRemnantsList.Count > 0) RenderRemnantsList();
 
@@ -5609,109 +5613,355 @@ namespace DriverChecker
         }
 
         // ================================================================
-        //  TRANG 4: CÀI ĐẶT ỨNG DỤNG THIẾT YẾU
+        //  TRANG 6: CÀI ĐẶT ỨNG DỤNG THIẾT YẾU (DẠNG THẺ CHỌN NHANH)
         // ================================================================
         private void BuildAppInstallerPage(Panel page)
         {
-            page.Padding = new Padding(24, 20, 24, 20);
+            page.Padding = new Padding(0);
+            appCards.Clear();
+            appCheckBoxes.Clear();
+            appQuickInstallButtons.Clear();
+
+            Panel topBar = new Panel();
+            topBar.Dock = DockStyle.Top;
+            topBar.Height = 108;
+            topBar.BackColor = CardBg;
+            topBar.Padding = new Padding(20, 10, 20, 8);
+            topBar.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (var pen = new Pen(CardBorder, 1))
+                    e.Graphics.DrawLine(pen, 0, topBar.Height - 1, topBar.Width, topBar.Height - 1);
+            };
 
             Label lblAppTitle = new Label();
             lblAppTitle.Text = "Cài đặt ứng dụng thiết yếu (1-Click qua Microsoft Winget)";
-            lblAppTitle.Font = new Font("Segoe UI", 15f, FontStyle.Bold);
+            lblAppTitle.Font = new Font("Segoe UI", 14.5f, FontStyle.Bold);
             lblAppTitle.ForeColor = TextPrimary;
-            lblAppTitle.Location = new Point(24, 12);
+            lblAppTitle.Location = new Point(20, 10);
             lblAppTitle.AutoSize = true;
-            page.Controls.Add(lblAppTitle);
+            lblAppTitle.UseMnemonic = false;
 
-            Panel topBar = new Panel();
-            topBar.Location = new Point(24, 48);
-            topBar.Size = new Size(900, 44);
+            Label lblAppSub = new Label();
+            lblAppSub.Text = "Bấm vào thẻ bất kỳ hoặc ô vuông để bật/tắt chọn — có thể bấm \"Cài ngay\" từng phần mềm hoặc cài hàng loạt bên dưới.";
+            lblAppSub.Font = new Font("Segoe UI", 8.6f);
+            lblAppSub.ForeColor = TextSecondary;
+            lblAppSub.Location = new Point(20, 38);
+            lblAppSub.AutoSize = true;
+            lblAppSub.UseMnemonic = false;
 
-            btnInstallApps = CreateButton("Cài đặt các ứng dụng đã chọn", Color.FromArgb(22, 163, 74), true);
-            btnInstallApps.Location = new Point(0, 4);
-            btnInstallApps.Size = new Size(240, 36);
-            btnInstallApps.Click += async delegate(object s, EventArgs e) { await InstallSelectedAppsAsync(); };
+            Label lblFindApp = new Label();
+            lblFindApp.Text = "Tìm:";
+            lblFindApp.Location = new Point(20, 70);
+            lblFindApp.AutoSize = true;
+            lblFindApp.Font = new Font("Segoe UI", 8.8f);
+            lblFindApp.ForeColor = TextSecondary;
 
-            btnSelectRecApps = new Button();
-            btnSelectRecApps.Text = "Chọn phần mềm khuyên dùng";
-            btnSelectRecApps.Location = new Point(250, 4);
-            btnSelectRecApps.Size = new Size(210, 36);
-            btnSelectRecApps.FlatStyle = FlatStyle.Flat;
-            btnSelectRecApps.FlatAppearance.BorderColor = CardBorder;
-            btnSelectRecApps.Font = new Font("Segoe UI", 9f);
-            btnSelectRecApps.Cursor = Cursors.Hand;
-            btnSelectRecApps.Click += delegate(object s, EventArgs e)
+            txtSearchInstallerApps = new TextBox();
+            txtSearchInstallerApps.Location = new Point(56, 66);
+            txtSearchInstallerApps.Size = new Size(195, 26);
+            txtSearchInstallerApps.Font = new Font("Segoe UI", 9.2f);
+            txtSearchInstallerApps.TextChanged += delegate(object s, EventArgs e) { FilterInstallerAppCards(); };
+
+            Button btnRec = new Button();
+            btnRec.Text = "Khuyên dùng (8)";
+            btnRec.Location = new Point(260, 65);
+            btnRec.Size = new Size(130, 29);
+            btnRec.FlatStyle = FlatStyle.Flat;
+            btnRec.FlatAppearance.BorderColor = PrimaryColor;
+            btnRec.ForeColor = PrimaryColor;
+            btnRec.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            btnRec.Cursor = Cursors.Hand;
+            btnRec.UseMnemonic = false;
+            btnRec.Click += delegate(object s, EventArgs e)
             {
-                foreach (ListViewItem item in lvApps.Items)
+                ApplyAppPresetSelection(delegate(WingetApp a) { return a.IsRecommended; });
+            };
+
+            Button btnGamePack = new Button();
+            btnGamePack.Text = "Game & Đồ họa";
+            btnGamePack.Location = new Point(396, 65);
+            btnGamePack.Size = new Size(122, 29);
+            btnGamePack.FlatStyle = FlatStyle.Flat;
+            btnGamePack.FlatAppearance.BorderColor = CardBorder;
+            btnGamePack.Font = new Font("Segoe UI", 8.5f);
+            btnGamePack.Cursor = Cursors.Hand;
+            btnGamePack.UseMnemonic = false;
+            btnGamePack.Click += delegate(object s, EventArgs e)
+            {
+                ApplyAppPresetSelection(delegate(WingetApp a)
                 {
-                    var app = item.Tag as WingetApp;
-                    item.Checked = (app != null && app.IsRecommended);
-                }
+                    return a.Category.Contains("Game") || a.Name == "Steam" || a.Name == "Discord";
+                });
             };
 
-            btnDeselectApps = new Button();
-            btnDeselectApps.Text = "Bỏ chọn tất cả";
-            btnDeselectApps.Location = new Point(470, 4);
-            btnDeselectApps.Size = new Size(130, 36);
-            btnDeselectApps.FlatStyle = FlatStyle.Flat;
-            btnDeselectApps.FlatAppearance.BorderColor = CardBorder;
-            btnDeselectApps.Font = new Font("Segoe UI", 9f);
-            btnDeselectApps.Cursor = Cursors.Hand;
-            btnDeselectApps.Click += delegate(object s, EventArgs e)
+            Button btnOfficePack = new Button();
+            btnOfficePack.Text = "Văn phòng & Web";
+            btnOfficePack.Location = new Point(524, 65);
+            btnOfficePack.Size = new Size(132, 29);
+            btnOfficePack.FlatStyle = FlatStyle.Flat;
+            btnOfficePack.FlatAppearance.BorderColor = CardBorder;
+            btnOfficePack.Font = new Font("Segoe UI", 8.5f);
+            btnOfficePack.Cursor = Cursors.Hand;
+            btnOfficePack.UseMnemonic = false;
+            btnOfficePack.Click += delegate(object s, EventArgs e)
             {
-                foreach (ListViewItem item in lvApps.Items) item.Checked = false;
+                ApplyAppPresetSelection(delegate(WingetApp a)
+                {
+                    return a.Name == "UniKey" || a.Name == "Google Chrome" || a.Name == "7-Zip" ||
+                           a.Name == "Zalo" || a.Name == "Foxit PDF Reader" || a.Name == "WinRAR";
+                });
             };
 
-            topBar.Controls.Add(btnInstallApps);
-            topBar.Controls.Add(btnSelectRecApps);
-            topBar.Controls.Add(btnDeselectApps);
-            page.Controls.Add(topBar);
+            Button btnSelectAllApps = new Button();
+            btnSelectAllApps.Text = "Chọn hết";
+            btnSelectAllApps.Location = new Point(662, 65);
+            btnSelectAllApps.Size = new Size(88, 29);
+            btnSelectAllApps.FlatStyle = FlatStyle.Flat;
+            btnSelectAllApps.FlatAppearance.BorderColor = CardBorder;
+            btnSelectAllApps.Font = new Font("Segoe UI", 8.5f);
+            btnSelectAllApps.Cursor = Cursors.Hand;
+            btnSelectAllApps.Click += delegate(object s, EventArgs e)
+            {
+                ApplyAppPresetSelection(delegate(WingetApp a) { return true; });
+            };
 
-            lvApps = new ListView();
-            lvApps.Location = new Point(24, 100);
-            lvApps.Size = new Size(900, 400);
-            lvApps.View = View.Details;
-            lvApps.FullRowSelect = true;
-            lvApps.GridLines = true;
-            lvApps.CheckBoxes = true;
-            lvApps.Font = new Font("Segoe UI", 9.2f);
-            lvApps.BackColor = CardBg;
-            lvApps.BorderStyle = BorderStyle.FixedSingle;
+            Button btnClearAllApps = new Button();
+            btnClearAllApps.Text = "Bỏ chọn";
+            btnClearAllApps.Location = new Point(756, 65);
+            btnClearAllApps.Size = new Size(88, 29);
+            btnClearAllApps.FlatStyle = FlatStyle.Flat;
+            btnClearAllApps.FlatAppearance.BorderColor = CardBorder;
+            btnClearAllApps.Font = new Font("Segoe UI", 8.5f);
+            btnClearAllApps.Cursor = Cursors.Hand;
+            btnClearAllApps.Click += delegate(object s, EventArgs e)
+            {
+                ApplyAppPresetSelection(delegate(WingetApp a) { return false; });
+            };
 
-            lvApps.Columns.Add("", 35, HorizontalAlignment.Center);
-            lvApps.Columns.Add("Tên ứng dụng", 180);
-            lvApps.Columns.Add("Phân loại", 150);
-            lvApps.Columns.Add("Mã Package ID", 190);
-            lvApps.Columns.Add("Mô tả chi tiết", 320);
+            topBar.Controls.AddRange(new Control[]
+            {
+                lblAppTitle, lblAppSub, lblFindApp, txtSearchInstallerApps,
+                btnRec, btnGamePack, btnOfficePack, btnSelectAllApps, btnClearAllApps
+            });
+
+            flpApps = new FlowLayoutPanel();
+            flpApps.Dock = DockStyle.Fill;
+            flpApps.AutoScroll = true;
+            flpApps.BackColor = BgColor;
+            flpApps.Tag = "PAGE_BG";
+            flpApps.Padding = new Padding(16, 12, 16, 12);
 
             InitDefaultApps();
             foreach (var app in appList)
             {
-                var lvi = new ListViewItem("");
-                lvi.SubItems.Add(app.Name);
-                lvi.SubItems.Add(app.Category);
-                lvi.SubItems.Add(app.PackageId);
-                lvi.SubItems.Add(app.Description);
-                lvi.Tag = app;
-                lvi.Checked = app.IsRecommended;
-                lvApps.Items.Add(lvi);
+                WingetApp capturedApp = app;
+                Panel card = new Panel();
+                card.Size = new Size(296, 102);
+                card.Margin = new Padding(6);
+                card.Cursor = Cursors.Hand;
+                card.Tag = capturedApp;
+
+                CheckBox chk = new CheckBox();
+                chk.Text = capturedApp.Name;
+                chk.Location = new Point(10, 9);
+                chk.Size = new Size(206, 24);
+                chk.Font = new Font("Segoe UI", 9.3f, FontStyle.Bold);
+                chk.Checked = capturedApp.IsRecommended;
+                chk.Cursor = Cursors.Hand;
+                chk.UseMnemonic = false;
+                chk.Tag = capturedApp;
+
+                Button btnOne = CreateButton("Cài ngay", Color.FromArgb(37, 99, 235), true);
+                btnOne.Location = new Point(220, 8);
+                btnOne.Size = new Size(66, 25);
+                btnOne.Font = new Font("Segoe UI", 8.1f, FontStyle.Bold);
+                btnOne.Click += async delegate(object s, EventArgs e)
+                {
+                    await InstallAppsBatchAsync(new List<WingetApp> { capturedApp });
+                };
+
+                Label lblCat = new Label();
+                lblCat.Text = string.Format("{0}  •  {1}", capturedApp.Category, capturedApp.PackageId);
+                lblCat.Location = new Point(12, 36);
+                lblCat.Size = new Size(274, 18);
+                lblCat.AutoEllipsis = true;
+                lblCat.Font = new Font("Segoe UI", 8f, FontStyle.Bold);
+                lblCat.ForeColor = Color.FromArgb(59, 130, 246);
+                lblCat.Tag = "ACCENT_BLUE";
+                lblCat.Cursor = Cursors.Hand;
+                lblCat.UseMnemonic = false;
+
+                Label lblDesc = new Label();
+                lblDesc.Text = capturedApp.Description;
+                lblDesc.Location = new Point(12, 56);
+                lblDesc.Size = new Size(274, 38);
+                lblDesc.AutoEllipsis = true;
+                lblDesc.Font = new Font("Segoe UI", 8.2f);
+                lblDesc.ForeColor = TextSecondary;
+                lblDesc.Cursor = Cursors.Hand;
+                lblDesc.UseMnemonic = false;
+
+                card.Paint += delegate(object s, PaintEventArgs e)
+                {
+                    Color borderCol = chk.Checked ? PrimaryColor : CardBorder;
+                    int thick = chk.Checked ? 2 : 1;
+                    using (var pen = new Pen(borderCol, thick))
+                    {
+                        e.Graphics.DrawRectangle(pen, thick == 2 ? 1 : 0, thick == 2 ? 1 : 0, card.Width - (thick == 2 ? 2 : 1), card.Height - (thick == 2 ? 2 : 1));
+                    }
+                };
+
+                EventHandler toggleCard = delegate(object s, EventArgs e)
+                {
+                    chk.Checked = !chk.Checked;
+                };
+                card.Click += toggleCard;
+                lblCat.Click += toggleCard;
+                lblDesc.Click += toggleCard;
+                chk.CheckedChanged += delegate(object s, EventArgs e)
+                {
+                    StyleSingleAppCard(card, chk);
+                    UpdateAppInstallerSelectionCount();
+                };
+
+                card.Controls.Add(chk);
+                card.Controls.Add(btnOne);
+                card.Controls.Add(lblCat);
+                card.Controls.Add(lblDesc);
+
+                appCards.Add(card);
+                appCheckBoxes.Add(chk);
+                appQuickInstallButtons.Add(btnOne);
+                flpApps.Controls.Add(card);
             }
 
-            page.Controls.Add(lvApps);
+            Panel btmBar = new Panel();
+            btmBar.Dock = DockStyle.Bottom;
+            btmBar.Height = 82;
+            btmBar.BackColor = BottomBarBg;
+            btmBar.Tag = "BTM_BAR";
+            btmBar.Padding = new Padding(20, 10, 20, 10);
+            btmBar.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (var pen = new Pen(CardBorder, 1))
+                    e.Graphics.DrawLine(pen, 0, 0, btmBar.Width, 0);
+            };
 
             lblAppStatus = new Label();
-            lblAppStatus.Text = "Chọn các phần mềm cần thiết rồi bấm \"Cài đặt\". Hệ thống sẽ tự động tải và cài đặt sạch sẽ ngầm.";
-            lblAppStatus.Location = new Point(24, 510);
-            lblAppStatus.AutoSize = true;
-            lblAppStatus.ForeColor = TextSecondary;
+            lblAppStatus.Text = "Bấm chọn các ứng dụng ở trên rồi nhấn \"Cài đặt ứng dụng ngay\".";
+            lblAppStatus.Location = new Point(20, 14);
+            lblAppStatus.Size = new Size(640, 22);
+            lblAppStatus.AutoEllipsis = true;
+            lblAppStatus.Font = new Font("Segoe UI", 9.3f, FontStyle.Bold);
+            lblAppStatus.ForeColor = TextPrimary;
+            lblAppStatus.UseMnemonic = false;
 
             prgApps = new ProgressBar();
-            prgApps.Location = new Point(24, 535);
-            prgApps.Size = new Size(900, 18);
+            prgApps.Location = new Point(20, 44);
+            prgApps.Size = new Size(640, 16);
             prgApps.Visible = false;
 
-            page.Controls.Add(lblAppStatus);
-            page.Controls.Add(prgApps);
+            btnInstallApps = CreateButton("Cài đặt ứng dụng ngay (8)", Color.FromArgb(22, 163, 74), true);
+            btnInstallApps.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            btnInstallApps.Size = new Size(255, 46);
+            btnInstallApps.Location = new Point(btmBar.Width - 275, 18);
+            btnInstallApps.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+            btnInstallApps.Click += async delegate(object s, EventArgs e) { await InstallSelectedAppsAsync(); };
+
+            btmBar.Resize += delegate(object s, EventArgs e)
+            {
+                btnInstallApps.Location = new Point(btmBar.Width - 275, 18);
+                int w = Math.Max(260, btmBar.Width - 310);
+                lblAppStatus.Width = w;
+                prgApps.Width = w;
+            };
+
+            btmBar.Controls.Add(lblAppStatus);
+            btmBar.Controls.Add(prgApps);
+            btmBar.Controls.Add(btnInstallApps);
+
+            page.Controls.Add(flpApps);
+            page.Controls.Add(btmBar);
+            page.Controls.Add(topBar);
+
+            RefreshAppCardsVisuals();
+            UpdateAppInstallerSelectionCount();
+        }
+
+        private void ApplyAppPresetSelection(Predicate<WingetApp> match)
+        {
+            for (int i = 0; i < appCheckBoxes.Count; i++)
+            {
+                var app = appCheckBoxes[i].Tag as WingetApp;
+                if (app != null) appCheckBoxes[i].Checked = match(app);
+            }
+            UpdateAppInstallerSelectionCount();
+        }
+
+        private void FilterInstallerAppCards()
+        {
+            string kw = (txtSearchInstallerApps != null ? txtSearchInstallerApps.Text.Trim() : "").ToLower();
+            flpApps.SuspendLayout();
+            for (int i = 0; i < appCards.Count; i++)
+            {
+                var app = appCheckBoxes[i].Tag as WingetApp;
+                bool vis = string.IsNullOrEmpty(kw) || (app != null && (
+                    app.Name.ToLower().Contains(kw) ||
+                    app.Category.ToLower().Contains(kw) ||
+                    app.PackageId.ToLower().Contains(kw) ||
+                    app.Description.ToLower().Contains(kw)));
+                appCards[i].Visible = vis;
+            }
+            flpApps.ResumeLayout();
+        }
+
+        private void StyleSingleAppCard(Panel card, CheckBox chk)
+        {
+            if (card == null || chk == null) return;
+            Color bg = chk.Checked
+                ? (isDarkMode ? Color.FromArgb(23, 45, 78) : Color.FromArgb(239, 246, 255))
+                : CardBg;
+            card.BackColor = bg;
+            chk.BackColor = bg;
+            chk.ForeColor = TextPrimary;
+            foreach (Control c in card.Controls)
+            {
+                if (c is Label)
+                {
+                    c.BackColor = bg;
+                    string tagStr = c.Tag as string;
+                    if (tagStr == "ACCENT_BLUE")
+                        c.ForeColor = isDarkMode ? Color.FromArgb(96, 165, 250) : Color.FromArgb(37, 99, 235);
+                    else
+                        c.ForeColor = TextSecondary;
+                }
+            }
+            card.Invalidate();
+        }
+
+        private void RefreshAppCardsVisuals()
+        {
+            for (int i = 0; i < appCards.Count && i < appCheckBoxes.Count; i++)
+            {
+                StyleSingleAppCard(appCards[i], appCheckBoxes[i]);
+            }
+        }
+
+        private void UpdateAppInstallerSelectionCount()
+        {
+            int count = 0;
+            foreach (var chk in appCheckBoxes) if (chk.Checked) count++;
+            if (btnInstallApps != null)
+            {
+                btnInstallApps.Text = string.Format("Cài đặt ứng dụng ngay ({0})", count);
+                btnInstallApps.Enabled = !isInstallingApps && count > 0;
+            }
+            if (lblAppStatus != null && !isInstallingApps)
+            {
+                lblAppStatus.Text = count > 0
+                    ? string.Format("Đã chọn {0} ứng dụng. Nhấn \"Cài đặt ứng dụng ngay\" để tải và cài đặt ngầm tự động.", count)
+                    : "Chưa chọn ứng dụng nào. Bấm vào các thẻ ở trên để chọn nhanh.";
+            }
         }
 
         private void InitDefaultApps()
@@ -6687,22 +6937,29 @@ namespace DriverChecker
         private async Task InstallSelectedAppsAsync()
         {
             var selected = new List<WingetApp>();
-            foreach (ListViewItem lvi in lvApps.Items)
+            foreach (var chk in appCheckBoxes)
             {
-                if (lvi.Checked)
+                if (chk.Checked)
                 {
-                    var app = lvi.Tag as WingetApp;
+                    var app = chk.Tag as WingetApp;
                     if (app != null) selected.Add(app);
                 }
             }
 
             if (selected.Count == 0)
             {
-                MessageBox.Show("Vui lòng tích chọn ít nhất 1 ứng dụng cần cài đặt!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("Vui lòng bấm chọn ít nhất 1 ứng dụng cần cài đặt!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
+            await InstallAppsBatchAsync(selected);
+        }
 
+        private async Task InstallAppsBatchAsync(List<WingetApp> selected)
+        {
+            if (isInstallingApps || selected == null || selected.Count == 0) return;
+            isInstallingApps = true;
             btnInstallApps.Enabled = false;
+            foreach (var b in appQuickInstallButtons) b.Enabled = false;
             prgApps.Visible = true;
             prgApps.Maximum = selected.Count;
             prgApps.Value = 0;
@@ -6710,100 +6967,108 @@ namespace DriverChecker
             int success = 0;
             int failed = 0;
 
-            foreach (var app in selected)
+            try
             {
-                lblAppStatus.Text = string.Format("Đang xử lý: {0} ({1})...", app.Name, app.PackageId);
-                bool ok = await Task.Run(new Func<bool>(delegate()
+                foreach (var app in selected)
                 {
-                    try
+                    lblAppStatus.Text = string.Format("Đang xử lý: {0} ({1})...", app.Name, app.PackageId);
+                    bool ok = await Task.Run(new Func<bool>(delegate()
                     {
-                        // Trường hợp tải trực tiếp từ URL hãng (Ví dụ: Malwarebytes từ link mbamupdates.com)
-                        if (!string.IsNullOrEmpty(app.DownloadUrl))
+                        try
                         {
-                            SafeInvoke(delegate()
+                            // Trường hợp tải trực tiếp từ URL hãng (Ví dụ: Malwarebytes, Visual C++, DirectX)
+                            if (!string.IsNullOrEmpty(app.DownloadUrl))
                             {
-                                lblAppStatus.Text = string.Format("Đang tải {0} từ máy chủ chính thức...", app.Name);
-                            });
-
-                            string fileName = "setup_" + Math.Abs(app.Name.GetHashCode()) + ".exe";
-                            try
-                            {
-                                string seg = Path.GetFileName(new Uri(app.DownloadUrl).LocalPath);
-                                if (!string.IsNullOrEmpty(seg) && seg.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                                    fileName = seg;
-                            }
-                            catch { }
-
-                            string tempFile = Path.Combine(Path.GetTempPath(), fileName);
-                            try
-                            {
-                                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
-                                using (var wc = new WebClient())
+                                SafeInvoke(delegate()
                                 {
-                                    wc.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
-                                    wc.DownloadFile(app.DownloadUrl, tempFile);
+                                    lblAppStatus.Text = string.Format("Đang tải {0} từ máy chủ chính thức...", app.Name);
+                                });
+
+                                string fileName = "setup_" + Math.Abs(app.Name.GetHashCode()) + ".exe";
+                                try
+                                {
+                                    string seg = Path.GetFileName(new Uri(app.DownloadUrl).LocalPath);
+                                    if (!string.IsNullOrEmpty(seg) && seg.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                                        fileName = seg;
+                                }
+                                catch { }
+
+                                string tempFile = Path.Combine(Path.GetTempPath(), fileName);
+                                try
+                                {
+                                    ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
+                                    using (var wc = new WebClient())
+                                    {
+                                        wc.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+                                        wc.DownloadFile(app.DownloadUrl, tempFile);
+                                    }
+                                }
+                                catch (Exception dlEx)
+                                {
+                                    Logger.Log("Lỗi tải app " + app.Name + ": " + dlEx.Message);
+                                    return false;
+                                }
+
+                                SafeInvoke(delegate()
+                                {
+                                    lblAppStatus.Text = string.Format("Đang chạy cài đặt {0}...", app.Name);
+                                });
+
+                                try
+                                {
+                                    string args = "/silent /norestart";
+                                    if (app.PackageId.IndexOf("vcredist", StringComparison.OrdinalIgnoreCase) >= 0)
+                                        args = "/ai /gm2";
+                                    else if (app.PackageId.IndexOf("directx", StringComparison.OrdinalIgnoreCase) >= 0)
+                                        args = "/Q";
+
+                                    var psi = new ProcessStartInfo(tempFile);
+                                    psi.Arguments = args;
+                                    psi.UseShellExecute = true;
+                                    var p = Process.Start(psi);
+                                    if (p != null)
+                                    {
+                                        p.WaitForExit();
+                                        return (p.ExitCode == 0 || p.ExitCode == 3010);
+                                    }
+                                    return true;
+                                }
+                                catch (Exception runEx)
+                                {
+                                    Logger.Log("Lỗi chạy installer " + app.Name + ": " + runEx.Message);
+                                    return false;
                                 }
                             }
-                            catch (Exception dlEx)
+                            else
                             {
-                                Logger.Log("Lỗi tải app " + app.Name + ": " + dlEx.Message);
-                                return false;
-                            }
-
-                            SafeInvoke(delegate()
-                            {
-                                lblAppStatus.Text = string.Format("Đang chạy cài đặt {0}...", app.Name);
-                            });
-
-                            try
-                            {
-                                string args = "/silent /norestart";
-                                if (app.PackageId.IndexOf("vcredist", StringComparison.OrdinalIgnoreCase) >= 0)
-                                    args = "/ai /gm2";
-                                else if (app.PackageId.IndexOf("directx", StringComparison.OrdinalIgnoreCase) >= 0)
-                                    args = "/Q";
-
-                                var psi = new ProcessStartInfo(tempFile);
-                                psi.Arguments = args;
-                                psi.UseShellExecute = true;
+                                var psi = new ProcessStartInfo("winget",
+                                    string.Format("install --id {0} -e --silent --accept-package-agreements --accept-source-agreements", app.PackageId));
+                                psi.UseShellExecute = false;
+                                psi.CreateNoWindow = true;
                                 var p = Process.Start(psi);
-                                if (p != null)
-                                {
-                                    p.WaitForExit();
-                                    return (p.ExitCode == 0 || p.ExitCode == 3010);
-                                }
-                                return true;
-                            }
-                            catch (Exception runEx)
-                            {
-                                Logger.Log("Lỗi chạy installer " + app.Name + ": " + runEx.Message);
-                                return false;
+                                p.WaitForExit();
+                                return (p.ExitCode == 0);
                             }
                         }
-                        else
+                        catch (Exception ex)
                         {
-                            var psi = new ProcessStartInfo("winget",
-                                string.Format("install --id {0} -e --silent --accept-package-agreements --accept-source-agreements", app.PackageId));
-                            psi.UseShellExecute = false;
-                            psi.CreateNoWindow = true;
-                            var p = Process.Start(psi);
-                            p.WaitForExit();
-                            return (p.ExitCode == 0);
+                            Logger.Log("Lỗi cài đặt app " + app.Name + ": " + ex.Message);
+                            return false;
                         }
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Log("Lỗi cài đặt app " + app.Name + ": " + ex.Message);
-                        return false;
-                    }
-                }));
+                    }));
 
-                if (ok) success++; else failed++;
-                prgApps.Value = Math.Min(prgApps.Value + 1, prgApps.Maximum);
+                    if (ok) success++; else failed++;
+                    prgApps.Value = Math.Min(prgApps.Value + 1, prgApps.Maximum);
+                }
+            }
+            finally
+            {
+                isInstallingApps = false;
+                prgApps.Visible = false;
+                foreach (var b in appQuickInstallButtons) b.Enabled = true;
+                UpdateAppInstallerSelectionCount();
             }
 
-            prgApps.Visible = false;
-            btnInstallApps.Enabled = true;
             lblAppStatus.Text = string.Format("Hoàn tất cài đặt ứng dụng: {0} thành công, {1} thất bại.", success, failed);
             MessageBox.Show(string.Format("Cài đặt ứng dụng hoàn tất!\nThành công: {0}\nThất bại: {1}", success, failed),
                 "Thông báo kết quả", MessageBoxButtons.OK, MessageBoxIcon.Information);
