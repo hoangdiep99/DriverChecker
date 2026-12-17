@@ -207,13 +207,20 @@ namespace DriverChecker
         }
     }
 
-    // ======== Model thiết bị thiếu driver / Chấm than vàng ========
+    // ======== Model thiết bị phần cứng (Hợp nhất Cập nhật + HWID thiếu + Mã 22) ========
     public class MissingDeviceItem
     {
         public string Name;
+        public string Category;
         public string DeviceID;
         public string HardwareID;
         public string CleanHwId;
+        public string CurrentVersion;
+        public string DriverDate;
+        public string NewVersion;
+        public string UpdateTitle;
+        public long UpdateSizeBytes;
+        public dynamic AvailableUpdate;
         public uint ErrorCode;
         public string ErrorDescription;
         public string VendorName;
@@ -222,12 +229,21 @@ namespace DriverChecker
         public string VendorUrl;
         public string GoogleUrl;
 
+        public bool HasUpdate { get { return AvailableUpdate != null; } }
+
         public MissingDeviceItem()
         {
             Name = "";
+            Category = "";
             DeviceID = "";
             HardwareID = "";
             CleanHwId = "";
+            CurrentVersion = "";
+            DriverDate = "";
+            NewVersion = "";
+            UpdateTitle = "";
+            UpdateSizeBytes = 0;
+            AvailableUpdate = null;
             ErrorCode = 0;
             ErrorDescription = "";
             VendorName = "";
@@ -262,7 +278,7 @@ namespace DriverChecker
     // ======== Cửa sổ chính của chương trình ========
     public class MainForm : Form
     {
-        public const string AppVersion = "4.0";
+        public const string AppVersion = "4.1";
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -334,24 +350,10 @@ namespace DriverChecker
         private Label lblHealthDefender;
         private Label lblHealthRestore;
 
-        // --- Trang 2: Quét & Cập nhật Driver ---
-        private ListView lvDevices;
-        private Button btnScanDrivers;
-        private Button btnUpdateDrivers;
-        private Button btnExportReport;
-        private CheckBox chkRestorePoint;
-        private TextBox txtSearchDrivers;
-        private Button btnSelectAllDrivers;
-        private Button btnDeselectAllDrivers;
-        private ProgressBar prgDriver;
-        private Label lblDriverStatus;
+        // --- Trang 2: Cập nhật & Nạp Driver (Hợp nhất Windows Update + HWID thiếu + Mã 22) ---
         private Panel pnlGpuBanner;
         private Button btnBannerDownload;
         private Label lblGpuBannerText;
-        private List<HardwareDevice> deviceList = new List<HardwareDevice>();
-        private int updatesAvailable = 0;
-
-        // --- Trang 3: Nạp & Cứu hộ Driver thiếu (HWID) kiểu AVL ---
         private ListView lvMissingDevices;
         private Button btnAutoInstallAll;
         private Button btnInstallFromFolder;
@@ -359,15 +361,17 @@ namespace DriverChecker
         private Button btnScanMissing;
         private Button btnPillAllHw;
         private Button btnPillMissingHw;
+        private Button btnPillUpdateHw;
         private Button btnPillDisabledHw;
         private ComboBox cboGroupMissing;
         private TextBox txtFilterMissing;
-        private string currentMissingFilterMode = "MISSING"; // ALL, MISSING, DISABLED
+        private string currentMissingFilterMode = "ALL"; // ALL, MISSING, UPDATE, DISABLED
         private TextBox txtManualHwId;
         private Button btnManualLookup;
         private Button btnOpenDeviceManager;
         private Button btnOpenMbSupport;
         private Button btnChipsetDriver;
+        private Button btnExportReport;
         private Label lblSelectedHwIdInfo;
         private ProgressBar prgMissing;
         private Button btnDirectInstallCab;
@@ -376,6 +380,7 @@ namespace DriverChecker
         private Button btnCopyHwId;
         private List<MissingDeviceItem> missingDeviceList = new List<MissingDeviceItem>();
         private MissingDeviceItem currentSelectedMissing = null;
+        private bool isDriverUpdateChecking = false;
 
         // --- Trang 4: Driver Máy in (Quét LAN, Tạo cổng TCP/IP, Tra cứu Offline, PrintBRM) ---
         private ListView lvPrinters;
@@ -620,7 +625,6 @@ namespace DriverChecker
                 navButtons[i].FlatAppearance.MouseDownBackColor = isDarkMode ? Color.FromArgb(30, 58, 138) : Color.FromArgb(203, 213, 225);
             }
 
-            if (deviceList.Count > 0) PopulateDriverList(txtSearchDrivers != null ? txtSearchDrivers.Text.Trim() : "");
             if (missingDeviceList.Count > 0) RenderMissingDevices();
             if (printerDeviceList.Count > 0) RenderPrinterDevices();
             if (printerCatalogList.Count > 0) PopulatePrinterCatalog(txtPrinterSearch != null ? txtPrinterSearch.Text.Trim() : "");
@@ -778,8 +782,7 @@ namespace DriverChecker
 
             string[] navTitles = {
                 "  Bảng điều khiển",
-                "  Cập nhật Driver",
-                "  Nạp Driver thiếu (HWID)",
+                "  Cập nhật & Nạp Driver",
                 "  Driver Máy in",
                 "  Quản lý Driver Store",
                 "  Cài đặt ứng dụng",
@@ -867,8 +870,8 @@ namespace DriverChecker
             mainContainerPanel.Dock = DockStyle.Fill;
             mainContainerPanel.BackColor = BgColor;
 
-            contentPages = new Panel[7];
-            for (int i = 0; i < 7; i++)
+            contentPages = new Panel[6];
+            for (int i = 0; i < 6; i++)
             {
                 contentPages[i] = new Panel();
                 contentPages[i].Dock = DockStyle.Fill;
@@ -879,12 +882,11 @@ namespace DriverChecker
             }
 
             BuildDashboardPage(contentPages[0]);
-            BuildDriverPage(contentPages[1]);
-            BuildMissingHardwarePage(contentPages[2]);
-            BuildPrinterPage(contentPages[3]);
-            BuildBackupPage(contentPages[4]);
-            BuildAppInstallerPage(contentPages[5]);
-            BuildDiagnosticPage(contentPages[6]);
+            BuildMissingHardwarePage(contentPages[1]);
+            BuildPrinterPage(contentPages[2]);
+            BuildBackupPage(contentPages[3]);
+            BuildAppInstallerPage(contentPages[4]);
+            BuildDiagnosticPage(contentPages[5]);
 
             this.Controls.Add(mainContainerPanel);
             this.Controls.Add(sidebarPanel);
@@ -989,23 +991,19 @@ namespace DriverChecker
             navButtons[currentPageIndex].Invalidate();
             contentPages[currentPageIndex].Visible = true;
 
-            if (index == 1 && deviceList.Count == 0)
-            {
-                Task.Run(async delegate() { await RunFullScanAsync(); });
-            }
-            else if (index == 2 && missingDeviceList.Count == 0)
+            if (index == 1 && missingDeviceList.Count == 0)
             {
                 Task.Run(async delegate() { await ScanMissingDevicesAsync(false); });
             }
-            else if (index == 3 && printerDeviceList.Count == 0)
+            else if (index == 2 && printerDeviceList.Count == 0)
             {
                 Task.Run(async delegate() { await ScanPrintersAsync(); });
             }
-            else if (index == 4 && oemDriverList.Count == 0)
+            else if (index == 3 && oemDriverList.Count == 0)
             {
                 Task.Run(async delegate() { await LoadOemDriversAsync(); });
             }
-            else if (index == 6)
+            else if (index == 5)
             {
                 Task.Run(async delegate() { await LoadDiagnosticsAsync(); });
             }
@@ -1244,188 +1242,50 @@ namespace DriverChecker
         }
 
         // ================================================================
-        //  TRANG 2: QUÉT & CẬP NHẬT DRIVER
+        //  TRANG 2: CẬP NHẬT & NẠP DRIVER (HỢP NHẤT WINDOWS UPDATE + HWID)
         // ================================================================
-        private void BuildDriverPage(Panel page)
+        private void BuildMissingHardwarePage(Panel page)
         {
-            Panel topBar = new Panel();
-            topBar.Dock = DockStyle.Top;
-            topBar.Height = 100;
-            topBar.BackColor = CardBg;
-            topBar.Padding = new Padding(16, 8, 16, 8);
-
             pnlGpuBanner = new Panel();
             pnlGpuBanner.Dock = DockStyle.Top;
-            pnlGpuBanner.Height = 40;
+            pnlGpuBanner.Height = 38;
             pnlGpuBanner.BackColor = Color.FromArgb(236, 253, 245);
-            pnlGpuBanner.Padding = new Padding(12, 6, 12, 6);
+            pnlGpuBanner.Padding = new Padding(12, 4, 12, 4);
             pnlGpuBanner.Paint += delegate(object s, PaintEventArgs e)
             {
-                using (var pen = new Pen(Color.FromArgb(167, 243, 208), 1))
-                    e.Graphics.DrawRectangle(pen, 0, 0, pnlGpuBanner.Width - 1, pnlGpuBanner.Height - 1);
+                using (var pen = new Pen(CardBorder, 1))
+                    e.Graphics.DrawLine(pen, 0, pnlGpuBanner.Height - 1, pnlGpuBanner.Width, pnlGpuBanner.Height - 1);
             };
 
             lblGpuBannerText = new Label();
-            lblGpuBannerText.Text = "Phát hiện Card đồ họa trên máy. Bạn có thể tải bản Driver mới nhất trực tiếp từ trang chủ hãng:";
+            lblGpuBannerText.Text = "Phát hiện Card đồ họa trên máy — tải bản Driver mới nhất trực tiếp từ trang chủ hãng:";
             lblGpuBannerText.Location = new Point(12, 10);
             lblGpuBannerText.AutoSize = true;
-            lblGpuBannerText.Font = new Font("Segoe UI", 9.2f);
+            lblGpuBannerText.Font = new Font("Segoe UI", 9f);
             lblGpuBannerText.ForeColor = Color.FromArgb(6, 95, 70);
+            lblGpuBannerText.UseMnemonic = false;
 
-            btnBannerDownload = new Button();
-            btnBannerDownload.Text = "Tải trực tiếp từ NVIDIA.com";
-            btnBannerDownload.Location = new Point(670, 5);
-            btnBannerDownload.Size = new Size(205, 30);
-            btnBannerDownload.FlatStyle = FlatStyle.Flat;
-            btnBannerDownload.BackColor = Color.FromArgb(22, 163, 74);
-            btnBannerDownload.ForeColor = Color.White;
-            btnBannerDownload.FlatAppearance.BorderSize = 0;
-            btnBannerDownload.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
-            btnBannerDownload.Cursor = Cursors.Hand;
+            btnBannerDownload = CreateButton("Tải từ NVIDIA.com", Color.FromArgb(22, 163, 74), true);
+            btnBannerDownload.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            btnBannerDownload.Location = new Point(pnlGpuBanner.Width - 210, 5);
+            btnBannerDownload.Size = new Size(196, 28);
+            btnBannerDownload.Font = new Font("Segoe UI", 8.8f, FontStyle.Bold);
             btnBannerDownload.Click += delegate(object s, EventArgs e)
             {
                 if (!string.IsNullOrEmpty(gpuDirectUrl)) Process.Start(gpuDirectUrl);
                 else Process.Start("https://www.nvidia.com/Download/index.aspx");
             };
+            pnlGpuBanner.Resize += delegate(object s, EventArgs e)
+            {
+                btnBannerDownload.Location = new Point(pnlGpuBanner.Width - 210, 5);
+            };
 
             pnlGpuBanner.Controls.Add(lblGpuBannerText);
             pnlGpuBanner.Controls.Add(btnBannerDownload);
 
-            Panel rowBtns = new Panel();
-            rowBtns.Dock = DockStyle.Bottom;
-            rowBtns.Height = 48;
-            rowBtns.BackColor = CardBg;
-
-            btnScanDrivers = CreateButton("Quét & Kiểm tra", PrimaryColor, true);
-            btnScanDrivers.Location = new Point(12, 6);
-            btnScanDrivers.Size = new Size(150, 36);
-            btnScanDrivers.Click += async delegate(object s, EventArgs e) { await RunFullScanAsync(); };
-
-            btnUpdateDrivers = CreateButton("Cài đặt Driver", Color.FromArgb(22, 163, 74), true);
-            btnUpdateDrivers.Location = new Point(170, 6);
-            btnUpdateDrivers.Size = new Size(150, 36);
-            btnUpdateDrivers.Enabled = false;
-            btnUpdateDrivers.Click += async delegate(object s, EventArgs e) { await InstallSelectedAsync(); };
-
-            btnExportReport = CreateButton("Xuất báo cáo", Color.FromArgb(100, 116, 139), false);
-            btnExportReport.Location = new Point(328, 6);
-            btnExportReport.Size = new Size(125, 36);
-            btnExportReport.Click += ExportReport;
-
-            chkRestorePoint = new CheckBox();
-            chkRestorePoint.Text = "Tự tạo Restore Point";
-            chkRestorePoint.Checked = true;
-            chkRestorePoint.Location = new Point(465, 14);
-            chkRestorePoint.AutoSize = true;
-            chkRestorePoint.Font = new Font("Segoe UI", 9f);
-            chkRestorePoint.ForeColor = TextSecondary;
-
-            Label lblSearch = new Label();
-            lblSearch.Text = "Tìm:";
-            lblSearch.Location = new Point(640, 15);
-            lblSearch.AutoSize = true;
-            lblSearch.Font = new Font("Segoe UI", 9f);
-            lblSearch.ForeColor = TextSecondary;
-
-            txtSearchDrivers = new TextBox();
-            txtSearchDrivers.Font = new Font("Segoe UI", 9.5f);
-            txtSearchDrivers.Location = new Point(675, 11);
-            txtSearchDrivers.Size = new Size(130, 26);
-            txtSearchDrivers.TextChanged += delegate(object s, EventArgs e)
-            {
-                PopulateDriverList(txtSearchDrivers.Text.Trim());
-            };
-
-            btnSelectAllDrivers = new Button();
-            btnSelectAllDrivers.Text = "Chọn hết";
-            btnSelectAllDrivers.Size = new Size(72, 28);
-            btnSelectAllDrivers.Location = new Point(812, 10);
-            btnSelectAllDrivers.FlatStyle = FlatStyle.Flat;
-            btnSelectAllDrivers.FlatAppearance.BorderColor = CardBorder;
-            btnSelectAllDrivers.Font = new Font("Segoe UI", 8.8f);
-            btnSelectAllDrivers.Click += delegate(object s, EventArgs e)
-            {
-                foreach (ListViewItem item in lvDevices.Items) item.Checked = true;
-            };
-
-            btnDeselectAllDrivers = new Button();
-            btnDeselectAllDrivers.Text = "Bỏ chọn";
-            btnDeselectAllDrivers.Size = new Size(72, 28);
-            btnDeselectAllDrivers.Location = new Point(890, 10);
-            btnDeselectAllDrivers.FlatStyle = FlatStyle.Flat;
-            btnDeselectAllDrivers.FlatAppearance.BorderColor = CardBorder;
-            btnDeselectAllDrivers.Font = new Font("Segoe UI", 8.8f);
-            btnDeselectAllDrivers.Click += delegate(object s, EventArgs e)
-            {
-                foreach (ListViewItem item in lvDevices.Items) item.Checked = false;
-            };
-
-            rowBtns.Controls.Add(btnScanDrivers);
-            rowBtns.Controls.Add(btnUpdateDrivers);
-            rowBtns.Controls.Add(btnExportReport);
-            rowBtns.Controls.Add(chkRestorePoint);
-            rowBtns.Controls.Add(lblSearch);
-            rowBtns.Controls.Add(txtSearchDrivers);
-            rowBtns.Controls.Add(btnSelectAllDrivers);
-            rowBtns.Controls.Add(btnDeselectAllDrivers);
-
-            topBar.Controls.Add(rowBtns);
-            topBar.Controls.Add(pnlGpuBanner);
-
-            lvDevices = new ListView();
-            lvDevices.Dock = DockStyle.Fill;
-            lvDevices.View = View.Details;
-            lvDevices.FullRowSelect = true;
-            lvDevices.GridLines = true;
-            lvDevices.CheckBoxes = true;
-            lvDevices.Font = new Font("Segoe UI", 9.2f);
-            lvDevices.BackColor = CardBg;
-            lvDevices.BorderStyle = BorderStyle.None;
-
-            lvDevices.Columns.Add("", 35, HorizontalAlignment.Center);
-            lvDevices.Columns.Add("Loại phần cứng", 150);
-            lvDevices.Columns.Add("Tên thiết bị", 260);
-            lvDevices.Columns.Add("Nhà sản xuất", 130);
-            lvDevices.Columns.Add("Bản hiện tại", 125);
-            lvDevices.Columns.Add("Bản mới (Microsoft)", 135);
-            lvDevices.Columns.Add("Ngày phát hành", 100);
-            lvDevices.Columns.Add("Trạng thái", 180);
-
-            Panel btm = new Panel();
-            btm.Dock = DockStyle.Bottom;
-            btm.Height = 36;
-            btm.BackColor = CardBg;
-            btm.Padding = new Padding(16, 6, 16, 6);
-
-            lblDriverStatus = new Label();
-            lblDriverStatus.Text = "Sẵn sàng. Bấm \"Quét & Kiểm tra\" để bắt đầu...";
-            lblDriverStatus.Location = new Point(16, 8);
-            lblDriverStatus.AutoSize = true;
-            lblDriverStatus.ForeColor = TextSecondary;
-
-            prgDriver = new ProgressBar();
-            prgDriver.Size = new Size(220, 18);
-            prgDriver.Anchor = AnchorStyles.Right | AnchorStyles.Top;
-            prgDriver.Location = new Point(btm.Width - 240, 8);
-            prgDriver.Visible = false;
-            btm.Resize += delegate(object s, EventArgs e) { prgDriver.Location = new Point(btm.Width - 240, 8); };
-
-            btm.Controls.Add(lblDriverStatus);
-            btm.Controls.Add(prgDriver);
-
-            page.Controls.Add(lvDevices);
-            page.Controls.Add(btm);
-            page.Controls.Add(topBar);
-        }
-
-        // ================================================================
-        //  TRANG 3: NẠP & CỨU HỘ DRIVER THIẾU (PHONG CÁCH AVL DRIVER MASTER)
-        // ================================================================
-        private void BuildMissingHardwarePage(Panel page)
-        {
             Panel topBar = new Panel();
             topBar.Dock = DockStyle.Top;
-            topBar.Height = 120;
+            topBar.Height = 114;
             topBar.BackColor = CardBg;
             topBar.Padding = new Padding(14, 8, 14, 8);
             topBar.Paint += delegate(object s, PaintEventArgs e)
@@ -1434,36 +1294,36 @@ namespace DriverChecker
                     e.Graphics.DrawLine(pen, 0, topBar.Height - 1, topBar.Width, topBar.Height - 1);
             };
 
-            // Hàng 1: Tiêu đề + Các nút hành động góc phải kiểu AVL Driver Master
+            // Hàng 1: Tiêu đề + Các nút hành động góc phải
             Label lblTitle = new Label();
-            lblTitle.Text = "Nạp & Cứu hộ Driver";
+            lblTitle.Text = "Cập nhật & Nạp Driver";
             lblTitle.Font = new Font("Segoe UI", 13f, FontStyle.Bold);
             lblTitle.ForeColor = TextPrimary;
-            lblTitle.Location = new Point(14, 8);
+            lblTitle.Location = new Point(14, 7);
             lblTitle.AutoSize = true;
             lblTitle.UseMnemonic = false;
 
             Label lblSub = new Label();
-            lblSub.Text = "Nhận diện mã HWID, phát hiện chấm than vàng / mã 22 và nạp tự động.";
-            lblSub.Font = new Font("Segoe UI", 8.7f);
+            lblSub.Text = "Quét bản cập nhật Windows Update, phát hiện chấm than vàng / mã 22 & nạp .CAB tự động.";
+            lblSub.Font = new Font("Segoe UI", 8.5f);
             lblSub.ForeColor = TextSecondary;
-            lblSub.Location = new Point(15, 34);
+            lblSub.Location = new Point(15, 33);
             lblSub.AutoSize = true;
             lblSub.UseMnemonic = false;
 
-            btnScanMissing = CreateButton("Quét thiết bị", PrimaryColor, true);
+            btnScanMissing = CreateButton("Quét & Kiểm tra", PrimaryColor, true);
             btnScanMissing.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            btnScanMissing.Size = new Size(118, 34);
-            btnScanMissing.Location = new Point(topBar.Width - 680, 10);
+            btnScanMissing.Size = new Size(128, 34);
+            btnScanMissing.Location = new Point(topBar.Width - 690, 9);
             btnScanMissing.Click += async delegate(object s, EventArgs e)
             {
                 await ScanMissingDevicesAsync(false);
             };
 
-            btnAutoInstallAll = CreateButton("⚡ Nạp Driver đã chọn", Color.FromArgb(220, 38, 38), true);
+            btnAutoInstallAll = CreateButton("⚡ Cài / Nạp đã chọn", Color.FromArgb(220, 38, 38), true);
             btnAutoInstallAll.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnAutoInstallAll.Size = new Size(178, 34);
-            btnAutoInstallAll.Location = new Point(topBar.Width - 555, 10);
+            btnAutoInstallAll.Location = new Point(topBar.Width - 555, 9);
             btnAutoInstallAll.Click += async delegate(object s, EventArgs e)
             {
                 await AutoInstallAllMissingDriversAsync();
@@ -1472,7 +1332,7 @@ namespace DriverChecker
             btnInstallFromFolder = CreateButton("Nạp từ File / Folder", Color.FromArgb(14, 116, 144), true);
             btnInstallFromFolder.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnInstallFromFolder.Size = new Size(158, 34);
-            btnInstallFromFolder.Location = new Point(topBar.Width - 370, 10);
+            btnInstallFromFolder.Location = new Point(topBar.Width - 370, 9);
             btnInstallFromFolder.Click += async delegate(object s, EventArgs e)
             {
                 await InstallDriverFromLocalSourceAsync();
@@ -1481,7 +1341,7 @@ namespace DriverChecker
             btnOpenMbSupport = CreateButton("Driver Mainboard", Color.FromArgb(22, 163, 74), true);
             btnOpenMbSupport.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnOpenMbSupport.Size = new Size(192, 34);
-            btnOpenMbSupport.Location = new Point(topBar.Width - 205, 10);
+            btnOpenMbSupport.Location = new Point(topBar.Width - 205, 9);
             btnOpenMbSupport.Click += async delegate(object s, EventArgs e)
             {
                 string mbText = (!string.IsNullOrEmpty(mainboardProduct)) ? mainboardProduct : "Bo mạch chủ";
@@ -1506,16 +1366,17 @@ namespace DriverChecker
 
             topBar.Resize += delegate(object s, EventArgs e)
             {
-                btnOpenMbSupport.Location = new Point(topBar.Width - 205, 10);
-                btnInstallFromFolder.Location = new Point(topBar.Width - 370, 10);
-                btnAutoInstallAll.Location = new Point(topBar.Width - 555, 10);
-                btnScanMissing.Location = new Point(topBar.Width - 680, 10);
+                btnOpenMbSupport.Location = new Point(topBar.Width - 205, 9);
+                btnInstallFromFolder.Location = new Point(topBar.Width - 370, 9);
+                btnAutoInstallAll.Location = new Point(topBar.Width - 555, 9);
+                btnScanMissing.Location = new Point(topBar.Width - 690, 9);
             };
 
-            // Hàng 2: Các viên thuốc lọc (Filter Pills) + Nhóm theo + Lọc nhanh + Tra cứu mã ID
+            // Hàng 2: 4 Filter Pills (Tất cả / Thiếu Driver / Có bản mới / Mã 22) + Nhóm + Lọc + Tra ID
             btnPillAllHw = CreateButton("Tất cả (0)", Color.FromArgb(51, 65, 85), false);
-            btnPillAllHw.Location = new Point(14, 72);
-            btnPillAllHw.Size = new Size(105, 32);
+            btnPillAllHw.Location = new Point(12, 70);
+            btnPillAllHw.Size = new Size(92, 30);
+            btnPillAllHw.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
             btnPillAllHw.Click += delegate(object s, EventArgs e)
             {
                 currentMissingFilterMode = "ALL";
@@ -1524,8 +1385,9 @@ namespace DriverChecker
             };
 
             btnPillMissingHw = CreateButton("Thiếu Driver (0)", PrimaryColor, true);
-            btnPillMissingHw.Location = new Point(125, 72);
-            btnPillMissingHw.Size = new Size(135, 32);
+            btnPillMissingHw.Location = new Point(108, 70);
+            btnPillMissingHw.Size = new Size(118, 30);
+            btnPillMissingHw.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
             btnPillMissingHw.Click += delegate(object s, EventArgs e)
             {
                 currentMissingFilterMode = "MISSING";
@@ -1533,9 +1395,21 @@ namespace DriverChecker
                 RenderMissingDevices();
             };
 
-            btnPillDisabledHw = CreateButton("Bị tắt - Mã 22 (0)", Color.FromArgb(51, 65, 85), false);
-            btnPillDisabledHw.Location = new Point(266, 72);
-            btnPillDisabledHw.Size = new Size(138, 32);
+            btnPillUpdateHw = CreateButton("Có bản mới (0)", Color.FromArgb(51, 65, 85), true);
+            btnPillUpdateHw.Location = new Point(230, 70);
+            btnPillUpdateHw.Size = new Size(118, 30);
+            btnPillUpdateHw.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            btnPillUpdateHw.Click += delegate(object s, EventArgs e)
+            {
+                currentMissingFilterMode = "UPDATE";
+                UpdateMissingFilterPillStyles();
+                RenderMissingDevices();
+            };
+
+            btnPillDisabledHw = CreateButton("Mã 22 - Tắt (0)", Color.FromArgb(51, 65, 85), false);
+            btnPillDisabledHw.Location = new Point(352, 70);
+            btnPillDisabledHw.Size = new Size(116, 30);
+            btnPillDisabledHw.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
             btnPillDisabledHw.Click += delegate(object s, EventArgs e)
             {
                 currentMissingFilterMode = "DISABLED";
@@ -1544,17 +1418,17 @@ namespace DriverChecker
             };
 
             Label lblGroup = new Label();
-            lblGroup.Text = "Nhóm theo:";
-            lblGroup.Location = new Point(414, 79);
+            lblGroup.Text = "Nhóm:";
+            lblGroup.Location = new Point(474, 77);
             lblGroup.AutoSize = true;
-            lblGroup.Font = new Font("Segoe UI", 8.8f);
+            lblGroup.Font = new Font("Segoe UI", 8.5f);
             lblGroup.ForeColor = TextSecondary;
 
             cboGroupMissing = new ComboBox();
             cboGroupMissing.DropDownStyle = ComboBoxStyle.DropDownList;
-            cboGroupMissing.Font = new Font("Segoe UI", 9f);
-            cboGroupMissing.Location = new Point(485, 74);
-            cboGroupMissing.Size = new Size(118, 28);
+            cboGroupMissing.Font = new Font("Segoe UI", 8.8f);
+            cboGroupMissing.Location = new Point(518, 73);
+            cboGroupMissing.Size = new Size(106, 26);
             cboGroupMissing.Items.AddRange(new object[] { "Trạng thái", "Hãng sản xuất", "Không nhóm" });
             cboGroupMissing.SelectedIndex = 0;
             cboGroupMissing.SelectedIndexChanged += delegate(object s, EventArgs e)
@@ -1564,15 +1438,15 @@ namespace DriverChecker
 
             Label lblFilterHw = new Label();
             lblFilterHw.Text = "Lọc:";
-            lblFilterHw.Location = new Point(612, 79);
+            lblFilterHw.Location = new Point(630, 77);
             lblFilterHw.AutoSize = true;
-            lblFilterHw.Font = new Font("Segoe UI", 8.8f);
+            lblFilterHw.Font = new Font("Segoe UI", 8.5f);
             lblFilterHw.ForeColor = TextSecondary;
 
             txtFilterMissing = new TextBox();
-            txtFilterMissing.Font = new Font("Segoe UI", 9.2f);
-            txtFilterMissing.Location = new Point(642, 75);
-            txtFilterMissing.Size = new Size(135, 26);
+            txtFilterMissing.Font = new Font("Segoe UI", 9f);
+            txtFilterMissing.Location = new Point(658, 74);
+            txtFilterMissing.Size = new Size(110, 26);
             txtFilterMissing.TextChanged += delegate(object s, EventArgs e)
             {
                 RenderMissingDevices();
@@ -1580,17 +1454,17 @@ namespace DriverChecker
 
             txtManualHwId = new TextBox();
             txtManualHwId.Font = new Font("Segoe UI", 9f);
-            txtManualHwId.Location = new Point(786, 75);
+            txtManualHwId.Location = new Point(774, 74);
             txtManualHwId.Size = new Size(112, 26);
 
             btnManualLookup = new Button();
             btnManualLookup.Text = "Tra mã ID";
-            btnManualLookup.Location = new Point(902, 74);
+            btnManualLookup.Location = new Point(890, 72);
             btnManualLookup.Size = new Size(74, 28);
             btnManualLookup.FlatStyle = FlatStyle.Flat;
             btnManualLookup.FlatAppearance.BorderColor = PrimaryColor;
             btnManualLookup.ForeColor = PrimaryColor;
-            btnManualLookup.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            btnManualLookup.Font = new Font("Segoe UI", 8.3f, FontStyle.Bold);
             btnManualLookup.Cursor = Cursors.Hand;
             btnManualLookup.Click += delegate(object s, EventArgs e)
             {
@@ -1605,6 +1479,7 @@ namespace DriverChecker
             topBar.Controls.Add(btnOpenMbSupport);
             topBar.Controls.Add(btnPillAllHw);
             topBar.Controls.Add(btnPillMissingHw);
+            topBar.Controls.Add(btnPillUpdateHw);
             topBar.Controls.Add(btnPillDisabledHw);
             topBar.Controls.Add(lblGroup);
             topBar.Controls.Add(cboGroupMissing);
@@ -1613,7 +1488,7 @@ namespace DriverChecker
             topBar.Controls.Add(txtManualHwId);
             topBar.Controls.Add(btnManualLookup);
 
-            // Bảng danh sách thiết bị có Checkbox & Phân nhóm (ListViewGroup kiểu AVL)
+            // Bảng danh sách thiết bị hợp nhất có Checkbox & Phân nhóm
             lvMissingDevices = new ListView();
             lvMissingDevices.Dock = DockStyle.Fill;
             lvMissingDevices.View = View.Details;
@@ -1621,17 +1496,18 @@ namespace DriverChecker
             lvMissingDevices.GridLines = true;
             lvMissingDevices.CheckBoxes = true;
             lvMissingDevices.ShowGroups = true;
-            lvMissingDevices.Font = new Font("Segoe UI", 9.2f);
+            lvMissingDevices.Font = new Font("Segoe UI", 9.1f);
             lvMissingDevices.BackColor = CardBg;
             lvMissingDevices.BorderStyle = BorderStyle.None;
             lvMissingDevices.MultiSelect = false;
 
-            lvMissingDevices.Columns.Add("", 34, HorizontalAlignment.Center);
-            lvMissingDevices.Columns.Add("Trạng thái", 180);
-            lvMissingDevices.Columns.Add("Tên thiết bị (Device Name)", 255);
-            lvMissingDevices.Columns.Add("Mã phần cứng chính (HWID)", 230);
-            lvMissingDevices.Columns.Add("Hãng", 105);
-            lvMissingDevices.Columns.Add("Gói Driver khuyến nghị", 280);
+            lvMissingDevices.Columns.Add("", 32, HorizontalAlignment.Center);
+            lvMissingDevices.Columns.Add("Trạng thái", 168);
+            lvMissingDevices.Columns.Add("Tên thiết bị (Device Name)", 225);
+            lvMissingDevices.Columns.Add("Phiên bản / Bản mới", 155);
+            lvMissingDevices.Columns.Add("Mã phần cứng chính (HWID)", 195);
+            lvMissingDevices.Columns.Add("Hãng", 95);
+            lvMissingDevices.Columns.Add("Gói Driver khuyến nghị", 230);
 
             lvMissingDevices.SelectedIndexChanged += delegate(object s, EventArgs e)
             {
@@ -1645,13 +1521,13 @@ namespace DriverChecker
                 }
             };
 
-            // Thanh điều khiển hành động bên dưới (Bottom Bar)
+            // Thanh điều khiển hành động & theo dõi tải (Bottom Bar)
             Panel btm = new Panel();
             btm.Dock = DockStyle.Bottom;
-            btm.Height = 106;
+            btm.Height = 104;
             btm.BackColor = BottomBarBg;
             btm.Tag = "BTM_BAR";
-            btm.Padding = new Padding(16, 10, 16, 8);
+            btm.Padding = new Padding(14, 10, 14, 8);
             btm.Paint += delegate(object s, PaintEventArgs e)
             {
                 using (var pen = new Pen(CardBorder, 1))
@@ -1659,39 +1535,45 @@ namespace DriverChecker
             };
 
             lblSelectedHwIdInfo = new Label();
-            lblSelectedHwIdInfo.Text = "Tích chọn thiết bị thiếu driver rồi bấm \"⚡ Nạp Driver đã chọn\" hoặc \"Nạp từ File / Folder\".";
+            lblSelectedHwIdInfo.Text = "Tích chọn thiết bị cần cài/cập nhật rồi bấm \"⚡ Cài / Nạp đã chọn\" hoặc \"Nạp từ File / Folder\".";
             lblSelectedHwIdInfo.Location = new Point(14, 10);
-            lblSelectedHwIdInfo.AutoSize = true;
-            lblSelectedHwIdInfo.Font = new Font("Segoe UI", 9.4f, FontStyle.Bold);
+            lblSelectedHwIdInfo.AutoSize = false;
+            lblSelectedHwIdInfo.Size = new Size(710, 22);
+            lblSelectedHwIdInfo.AutoEllipsis = true;
+            lblSelectedHwIdInfo.Font = new Font("Segoe UI", 9.3f, FontStyle.Bold);
             lblSelectedHwIdInfo.ForeColor = TextPrimary;
             lblSelectedHwIdInfo.UseMnemonic = false;
 
             prgMissing = new ProgressBar();
-            prgMissing.Size = new Size(230, 18);
+            prgMissing.Size = new Size(235, 18);
             prgMissing.Anchor = AnchorStyles.Right | AnchorStyles.Top;
-            prgMissing.Location = new Point(btm.Width - 250, 10);
+            prgMissing.Location = new Point(btm.Width - 252, 11);
             prgMissing.Visible = false;
-            btm.Resize += delegate(object s, EventArgs e) { prgMissing.Location = new Point(btm.Width - 250, 10); };
+            btm.Resize += delegate(object s, EventArgs e)
+            {
+                prgMissing.Location = new Point(btm.Width - 252, 11);
+                lblSelectedHwIdInfo.Width = Math.Max(260, btm.Width - 280);
+            };
             btm.Controls.Add(prgMissing);
 
             Panel rowActionBtns = new Panel();
             rowActionBtns.Location = new Point(12, 40);
-            rowActionBtns.Size = new Size(965, 48);
+            rowActionBtns.Size = new Size(968, 46);
             rowActionBtns.BackColor = BottomBarBg;
             rowActionBtns.Tag = "BTM_BAR";
 
-            btnDirectInstallCab = CreateButton("⚡ Nạp .CAB dòng này", Color.FromArgb(220, 38, 38), true);
+            btnDirectInstallCab = CreateButton("⚡ Cài / Nạp dòng này", Color.FromArgb(220, 38, 38), true);
             btnDirectInstallCab.Location = new Point(0, 4);
-            btnDirectInstallCab.Size = new Size(172, 36);
+            btnDirectInstallCab.Size = new Size(162, 35);
             btnDirectInstallCab.Enabled = false;
             btnDirectInstallCab.Click += async delegate(object s, EventArgs e)
             {
-                await InstallDriverFromCatalogAsync(currentSelectedMissing);
+                await InstallSingleDeviceAsync(currentSelectedMissing);
             };
 
-            btnEnableDevice22 = CreateButton("Bật thiết bị (Mã 22)", Color.FromArgb(217, 119, 6), true);
-            btnEnableDevice22.Location = new Point(178, 4);
-            btnEnableDevice22.Size = new Size(155, 36);
+            btnEnableDevice22 = CreateButton("Bật (Mã 22)", Color.FromArgb(217, 119, 6), true);
+            btnEnableDevice22.Location = new Point(168, 4);
+            btnEnableDevice22.Size = new Size(112, 35);
             btnEnableDevice22.Enabled = false;
             btnEnableDevice22.Click += async delegate(object s, EventArgs e)
             {
@@ -1699,29 +1581,29 @@ namespace DriverChecker
             };
 
             btnChipsetDriver = CreateButton("⚡ Cài Chipset Hãng", Color.FromArgb(22, 163, 74), true);
-            btnChipsetDriver.Location = new Point(339, 4);
-            btnChipsetDriver.Size = new Size(165, 36);
+            btnChipsetDriver.Location = new Point(286, 4);
+            btnChipsetDriver.Size = new Size(150, 35);
             btnChipsetDriver.Click += async delegate(object s, EventArgs e)
             {
                 await AutoInstallChipsetDriversAsync();
             };
 
             btnOpenDeviceManager = new Button();
-            btnOpenDeviceManager.Text = "Device Manager";
-            btnOpenDeviceManager.Location = new Point(510, 4);
-            btnOpenDeviceManager.Size = new Size(118, 36);
+            btnOpenDeviceManager.Text = "Device Mgr";
+            btnOpenDeviceManager.Location = new Point(442, 4);
+            btnOpenDeviceManager.Size = new Size(98, 35);
             btnOpenDeviceManager.FlatStyle = FlatStyle.Flat;
             btnOpenDeviceManager.FlatAppearance.BorderColor = CardBorder;
-            btnOpenDeviceManager.Font = new Font("Segoe UI", 8.8f);
+            btnOpenDeviceManager.Font = new Font("Segoe UI", 8.6f);
             btnOpenDeviceManager.Cursor = Cursors.Hand;
             btnOpenDeviceManager.Click += delegate(object s, EventArgs e)
             {
                 try { Process.Start("devmgmt.msc"); } catch { }
             };
 
-            btnOpenMsCatalog = CreateButton("Mở Web Catalog", PrimaryColor, false);
-            btnOpenMsCatalog.Location = new Point(634, 4);
-            btnOpenMsCatalog.Size = new Size(118, 36);
+            btnOpenMsCatalog = CreateButton("Web Catalog", PrimaryColor, false);
+            btnOpenMsCatalog.Location = new Point(546, 4);
+            btnOpenMsCatalog.Size = new Size(106, 35);
             btnOpenMsCatalog.Enabled = false;
             btnOpenMsCatalog.Click += delegate(object s, EventArgs e)
             {
@@ -1733,11 +1615,11 @@ namespace DriverChecker
 
             btnOpenGoogleSearch = new Button();
             btnOpenGoogleSearch.Text = "Tìm Google";
-            btnOpenGoogleSearch.Location = new Point(758, 4);
-            btnOpenGoogleSearch.Size = new Size(95, 36);
+            btnOpenGoogleSearch.Location = new Point(658, 4);
+            btnOpenGoogleSearch.Size = new Size(92, 35);
             btnOpenGoogleSearch.FlatStyle = FlatStyle.Flat;
             btnOpenGoogleSearch.FlatAppearance.BorderColor = CardBorder;
-            btnOpenGoogleSearch.Font = new Font("Segoe UI", 8.8f);
+            btnOpenGoogleSearch.Font = new Font("Segoe UI", 8.6f);
             btnOpenGoogleSearch.Cursor = Cursors.Hand;
             btnOpenGoogleSearch.Enabled = false;
             btnOpenGoogleSearch.Click += delegate(object s, EventArgs e)
@@ -1750,11 +1632,11 @@ namespace DriverChecker
 
             btnCopyHwId = new Button();
             btnCopyHwId.Text = "Copy HWID";
-            btnCopyHwId.Location = new Point(859, 4);
-            btnCopyHwId.Size = new Size(96, 36);
+            btnCopyHwId.Location = new Point(756, 4);
+            btnCopyHwId.Size = new Size(92, 35);
             btnCopyHwId.FlatStyle = FlatStyle.Flat;
             btnCopyHwId.FlatAppearance.BorderColor = CardBorder;
-            btnCopyHwId.Font = new Font("Segoe UI", 8.8f);
+            btnCopyHwId.Font = new Font("Segoe UI", 8.6f);
             btnCopyHwId.Cursor = Cursors.Hand;
             btnCopyHwId.Enabled = false;
             btnCopyHwId.Click += delegate(object s, EventArgs e)
@@ -1771,6 +1653,16 @@ namespace DriverChecker
                 }
             };
 
+            btnExportReport = new Button();
+            btnExportReport.Text = "Xuất báo cáo";
+            btnExportReport.Location = new Point(854, 4);
+            btnExportReport.Size = new Size(102, 35);
+            btnExportReport.FlatStyle = FlatStyle.Flat;
+            btnExportReport.FlatAppearance.BorderColor = CardBorder;
+            btnExportReport.Font = new Font("Segoe UI", 8.6f);
+            btnExportReport.Cursor = Cursors.Hand;
+            btnExportReport.Click += ExportReport;
+
             rowActionBtns.Controls.Add(btnDirectInstallCab);
             rowActionBtns.Controls.Add(btnEnableDevice22);
             rowActionBtns.Controls.Add(btnChipsetDriver);
@@ -1778,6 +1670,7 @@ namespace DriverChecker
             rowActionBtns.Controls.Add(btnOpenMsCatalog);
             rowActionBtns.Controls.Add(btnOpenGoogleSearch);
             rowActionBtns.Controls.Add(btnCopyHwId);
+            rowActionBtns.Controls.Add(btnExportReport);
 
             btm.Controls.Add(lblSelectedHwIdInfo);
             btm.Controls.Add(rowActionBtns);
@@ -1785,6 +1678,7 @@ namespace DriverChecker
             page.Controls.Add(lvMissingDevices);
             page.Controls.Add(btm);
             page.Controls.Add(topBar);
+            page.Controls.Add(pnlGpuBanner);
 
             UpdateMissingFilterPillStyles();
         }
@@ -1802,6 +1696,10 @@ namespace DriverChecker
             SetSolidButtonColor(btnPillMissingHw,
                 (currentMissingFilterMode == "MISSING") ? Color.FromArgb(220, 38, 38) : inactiveBg,
                 (currentMissingFilterMode == "MISSING") ? Color.White : inactiveFg);
+
+            SetSolidButtonColor(btnPillUpdateHw,
+                (currentMissingFilterMode == "UPDATE") ? Color.FromArgb(14, 116, 144) : inactiveBg,
+                (currentMissingFilterMode == "UPDATE") ? Color.White : inactiveFg);
 
             SetSolidButtonColor(btnPillDisabledHw,
                 (currentMissingFilterMode == "DISABLED") ? Color.FromArgb(217, 119, 6) : inactiveBg,
@@ -1972,6 +1870,98 @@ namespace DriverChecker
             await ScanMissingDevicesAsync(false);
         }
 
+        private static string FormatTransferSpeed(double bytesPerSec)
+        {
+            if (bytesPerSec <= 0) return "0 KB/s";
+            if (bytesPerSec < 1024 * 1024) return string.Format("{0:0.0} KB/s", bytesPerSec / 1024.0);
+            return string.Format("{0:0.2} MB/s", bytesPerSec / (1024.0 * 1024.0));
+        }
+
+        private void UpdateDownloadProgressUI(string label, long downloadedBytes, long totalBytes, double speedBps)
+        {
+            string dlStr = FormatSizeBytes(downloadedBytes);
+            if (dlStr == "-") dlStr = "0 KB";
+            string spdStr = FormatTransferSpeed(speedBps);
+            string msg;
+            int pct = -1;
+
+            if (totalBytes > 0)
+            {
+                pct = (int)Math.Max(0, Math.Min(100, (downloadedBytes * 100L) / totalBytes));
+                msg = string.Format("Đang tải {0}: {1} / {2} ({3}%)  •  Tốc độ: {4}",
+                    label, dlStr, FormatSizeBytes(totalBytes), pct, spdStr);
+            }
+            else
+            {
+                msg = string.Format("Đang tải {0}: {1}  •  Tốc độ: {2}", label, dlStr, spdStr);
+            }
+
+            SafeInvoke(delegate()
+            {
+                if (lblSelectedHwIdInfo != null) lblSelectedHwIdInfo.Text = msg;
+                if (prgMissing != null)
+                {
+                    prgMissing.Visible = true;
+                    if (pct >= 0)
+                    {
+                        prgMissing.Style = ProgressBarStyle.Blocks;
+                        prgMissing.Minimum = 0;
+                        prgMissing.Maximum = 100;
+                        prgMissing.Value = pct;
+                    }
+                    else
+                    {
+                        prgMissing.Style = ProgressBarStyle.Marquee;
+                    }
+                }
+            });
+        }
+
+        private bool DownloadFileWithProgress(string url, string destPath, string displayName)
+        {
+            ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
+            var req = (HttpWebRequest)WebRequest.Create(url);
+            req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)";
+            req.Timeout = 30000;
+            req.ReadWriteTimeout = 30000;
+
+            using (var resp = (HttpWebResponse)req.GetResponse())
+            {
+                long totalBytes = resp.ContentLength;
+                using (var inStream = resp.GetResponseStream())
+                using (var outStream = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    byte[] buffer = new byte[32768];
+                    long totalRead = 0;
+                    long windowBytes = 0;
+                    var totalSw = Stopwatch.StartNew();
+                    var windowSw = Stopwatch.StartNew();
+
+                    UpdateDownloadProgressUI(displayName, 0, totalBytes, 0);
+
+                    int read;
+                    while ((read = inStream.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        outStream.Write(buffer, 0, read);
+                        totalRead += read;
+                        windowBytes += read;
+
+                        if (windowSw.ElapsedMilliseconds >= 180)
+                        {
+                            double instSpeed = windowBytes / Math.Max(0.05, windowSw.Elapsed.TotalSeconds);
+                            UpdateDownloadProgressUI(displayName, totalRead, totalBytes, instSpeed);
+                            windowBytes = 0;
+                            windowSw.Restart();
+                        }
+                    }
+
+                    double avgSpeed = totalRead / Math.Max(0.05, totalSw.Elapsed.TotalSeconds);
+                    UpdateDownloadProgressUI(displayName, totalRead, totalBytes > 0 ? totalBytes : totalRead, avgSpeed);
+                }
+            }
+            return File.Exists(destPath) && new FileInfo(destPath).Length > 0;
+        }
+
         private async Task<bool> AutoInstallChipsetDriversAsync()
         {
             if (btnChipsetDriver != null) btnChipsetDriver.Enabled = false;
@@ -2010,9 +2000,11 @@ namespace DriverChecker
                 }
 
                 int amdSuccess = 0;
-                foreach (string hwid in amdIds)
+                for (int i = 0; i < amdIds.Count; i++)
                 {
-                    bool installed = await InstallDriverFromCatalogCoreAsync(hwid);
+                    string hwid = amdIds[i];
+                    string lbl = string.Format("AMD Chipset ({0}/{1}) - {2}", i + 1, amdIds.Count, hwid);
+                    bool installed = await InstallDriverFromCatalogCoreAsync(hwid, lbl);
                     if (installed) amdSuccess++;
                 }
 
@@ -2039,15 +2031,17 @@ namespace DriverChecker
                     {
                         ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
 
-                        // Danh sách gói CAB chính thức từ Microsoft Update Catalog cho Intel Chipset & Intel Serial IO (Alder Lake / Raptor Lake / 600 & 700 Series)
                         string[] intelCabs = new string[]
                         {
-                            // 1. Intel Chipset INF (SMBus 7A23, SPI Flash 7A24, System devices)
                             "https://catalog.s.download.windowsupdate.com/c/msdownload/update/driver/drvs/2025/12/cb1fd646-a149-416c-8ffb-9c16d925277e_aeb2b7d134eaab0522ddd37d9b013612c02716bb.cab",
-                            // 2. Intel Serial IO Controller (I2C 7A4C-7A4F, 7A7C-7A7D, GPIO INTC1085)
                             "https://catalog.s.download.windowsupdate.com/d/msdownload/update/driver/drvs/2025/11/fc633db2-319c-4acb-815c-877902b824ff_8e228ba0068deff3460565a3294e27cdd428ac5c.cab",
-                            // 3. Intel Serial IO GPIO Host Controller (INTC1070)
                             "https://catalog.s.download.windowsupdate.com/d/msdownload/update/driver/drvs/2026/03/bc497a84-42ce-4f10-aa2d-ae2f1b482c72_6b8d265ddb536d9de61bb44c7f8b9e482a5f6b2a.cab"
+                        };
+                        string[] intelLabels = new string[]
+                        {
+                            "Intel Chipset INF (1/3)",
+                            "Intel Serial IO Controller (2/3)",
+                            "Intel Serial IO GPIO (3/3)"
                         };
 
                         string tempDir = Path.Combine(Path.GetTempPath(), "DriverChecker_Chipset");
@@ -2066,11 +2060,12 @@ namespace DriverChecker
                                 string extPath = Path.Combine(tempDir, string.Format("ext_{0}", i));
                                 Directory.CreateDirectory(extPath);
 
-                                using (var wc = new WebClient())
+                                DownloadFileWithProgress(intelCabs[i], cabPath, intelLabels[i]);
+
+                                SafeInvoke(delegate()
                                 {
-                                    wc.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
-                                    wc.DownloadFile(intelCabs[i], cabPath);
-                                }
+                                    lblSelectedHwIdInfo.Text = string.Format("Đang giải nén & nạp {0} vào Windows...", intelLabels[i]);
+                                });
 
                                 var psiExp = new ProcessStartInfo("expand.exe", string.Format("-F:* \"{0}\" \"{1}\"", cabPath, extPath));
                                 psiExp.UseShellExecute = false;
@@ -2114,6 +2109,8 @@ namespace DriverChecker
             if (btnChipsetDriver != null) btnChipsetDriver.Enabled = true;
             if (btnAutoInstallAll != null) btnAutoInstallAll.Enabled = true;
 
+            AuditLogs.Add(new AuditLogItem("Cài Chipset Hãng", isAmdPlatform ? "AMD Chipset" : "Intel Chipset", "-", ok ? "Thành công" : "Thất bại", "Microsoft Update Catalog"));
+
             if (ok)
             {
                 lblSelectedHwIdInfo.Text = "Đã nạp thành công bộ Driver Chipset chính hãng vào hệ thống!";
@@ -2150,51 +2147,147 @@ namespace DriverChecker
             catch { }
         }
 
+        private bool InstallWindowsUpdateSyncWithProgress(MissingDeviceItem dev, out bool rebootRequired)
+        {
+            rebootRequired = false;
+            if (dev == null || dev.AvailableUpdate == null) return false;
+            try
+            {
+                Type sessionType = Type.GetTypeFromProgID("Microsoft.Update.Session");
+                Type collType = Type.GetTypeFromProgID("Microsoft.Update.UpdateColl");
+                if (sessionType == null || collType == null) return false;
+
+                dynamic session = Activator.CreateInstance(sessionType);
+                try { dev.AvailableUpdate.AcceptEula(); } catch { }
+
+                dynamic dlColl = Activator.CreateInstance(collType);
+                dlColl.Add(dev.AvailableUpdate);
+
+                dynamic dl = session.CreateUpdateDownloader();
+                dl.Updates = dlColl;
+
+                string label = !string.IsNullOrEmpty(dev.Name) ? dev.Name : dev.UpdateTitle;
+                if (label.Length > 38) label = label.Substring(0, 35) + "...";
+
+                long estTotal = dev.UpdateSizeBytes;
+                UpdateDownloadProgressUI(label, 0, estTotal, 0);
+
+                try
+                {
+                    dynamic job = dl.BeginDownload(null, null, null);
+                    var swTotal = Stopwatch.StartNew();
+                    var swWin = Stopwatch.StartNew();
+                    long prevBytes = 0;
+                    double curSpeed = 0;
+
+                    while (!(bool)job.IsCompleted)
+                    {
+                        System.Threading.Thread.Sleep(250);
+                        try
+                        {
+                            dynamic prog = job.GetProgress();
+                            long doneB = Convert.ToInt64(prog.CurrentUpdateBytesDownloaded);
+                            long totalB = Convert.ToInt64(prog.TotalBytesToDownload);
+                            if (totalB <= 0) totalB = estTotal;
+                            int pct = Convert.ToInt32(prog.PercentComplete);
+                            if (doneB <= 0 && totalB > 0 && pct > 0)
+                                doneB = (totalB * pct) / 100L;
+
+                            if (swWin.ElapsedMilliseconds >= 220)
+                            {
+                                long delta = Math.Max(0, doneB - prevBytes);
+                                curSpeed = (delta > 0)
+                                    ? (delta / Math.Max(0.1, swWin.Elapsed.TotalSeconds))
+                                    : (doneB / Math.Max(0.5, swTotal.Elapsed.TotalSeconds));
+                                prevBytes = doneB;
+                                swWin.Restart();
+                            }
+                            UpdateDownloadProgressUI(label, doneB, totalB, curSpeed);
+                        }
+                        catch { }
+                    }
+                    dl.EndDownload(job);
+                }
+                catch
+                {
+                    dl.Download();
+                }
+
+                SafeInvoke(delegate()
+                {
+                    if (lblSelectedHwIdInfo != null) lblSelectedHwIdInfo.Text = "Đang cài đặt: " + dev.Name + "...";
+                    if (prgMissing != null) prgMissing.Style = ProgressBarStyle.Marquee;
+                });
+
+                dynamic inst = session.CreateUpdateInstaller();
+                inst.Updates = dlColl;
+                dynamic instRes = inst.Install();
+
+                int code = Convert.ToInt32(instRes.GetUpdateResult(0).ResultCode);
+                if (code == 2 || code == 3)
+                {
+                    try { if ((bool)instRes.RebootRequired) rebootRequired = true; } catch { }
+                    AuditLogs.Add(new AuditLogItem("Cập nhật Driver (WU)", dev.Name, dev.CleanHwId, "Thành công", dev.NewVersion));
+                    return true;
+                }
+                AuditLogs.Add(new AuditLogItem("Cập nhật Driver (WU)", dev.Name, dev.CleanHwId, "Thất bại", "ResultCode=" + code));
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Logger.Log("Lỗi InstallWindowsUpdateSyncWithProgress: " + ex.Message);
+                AuditLogs.Add(new AuditLogItem("Cập nhật Driver (WU)", dev.Name, dev.CleanHwId, "Thất bại", ex.Message));
+                return false;
+            }
+        }
+
         private async Task AutoInstallAllMissingDriversAsync()
         {
-            var problemItems = new List<MissingDeviceItem>();
+            var targets = new List<MissingDeviceItem>();
             foreach (ListViewItem lvi in lvMissingDevices.Items)
             {
                 if (lvi.Checked)
                 {
                     var d = lvi.Tag as MissingDeviceItem;
-                    if (d != null && !string.IsNullOrEmpty(d.CleanHwId))
-                        problemItems.Add(d);
+                    if (d != null && (!string.IsNullOrEmpty(d.CleanHwId) || d.HasUpdate))
+                        targets.Add(d);
                 }
             }
 
-            if (problemItems.Count == 0)
+            if (targets.Count == 0)
             {
                 foreach (var d in missingDeviceList)
                 {
-                    if (d.ErrorCode != 0 && d.ErrorCode != 22)
-                        problemItems.Add(d);
+                    if (IsDeviceMissingOrProblem(d) || d.HasUpdate)
+                        targets.Add(d);
                 }
             }
 
-            if (problemItems.Count == 0)
+            if (targets.Count == 0)
             {
-                MessageBox.Show("Không có thiết bị nào bị thiếu Driver hoặc có chấm than vàng!\nTất cả phần cứng trên máy đang hoạt động bình thường.",
+                MessageBox.Show("Không có thiết bị nào bị thiếu Driver hoặc có bản cập nhật mới!\nTất cả phần cứng trên máy đang hoạt động tốt.",
                     "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
+            int wuCnt = targets.Count(d => d.HasUpdate);
+            int cabCnt = targets.Count - wuCnt;
+
             DialogResult confirm = MessageBox.Show(
-                string.Format("Hệ thống phát hiện {0} thiết bị đang thiếu Driver (chấm than vàng).\n\n" +
+                string.Format("Đã chọn {0} thiết bị cần xử lý ({1} cập nhật Windows Update, {2} thiếu driver cần nạp .CAB).\n\n" +
                               "Chương trình sẽ tự động:\n" +
-                              "1. Tạo điểm khôi phục hệ thống (Restore Point) để đảm bảo an toàn tuyệt đối.\n" +
-                              "2. Tải các gói Driver chuẩn (.CAB) từ máy chủ Microsoft Update Catalog.\n" +
-                              "3. Nạp trực tiếp vào Windows (pnputil /add-driver /install).\n" +
-                              "4. Kích hoạt thiết bị 100% ngầm mà không cần mở bất kỳ trình duyệt web nào.\n\n" +
-                              "Bạn có muốn bắt đầu tự động cài đặt tất cả không?", problemItems.Count),
-                "Tự động Cài đặt Tất cả Driver thiếu",
+                              "1. Tạo điểm khôi phục hệ thống (Restore Point) để đảm bảo an toàn.\n" +
+                              "2. Tải driver chính thức từ Microsoft (hiển thị tốc độ tải & dung lượng thực).\n" +
+                              "3. Nạp và kích hoạt 100% ngầm không mở trình duyệt.\n\n" +
+                              "Bạn có muốn bắt đầu cài đặt tất cả không?", targets.Count, wuCnt, cabCnt),
+                "Tự động Cài đặt & Cập nhật Driver",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question
             );
 
             if (confirm != DialogResult.Yes) return;
 
-            await EnsureRestorePointCreatedAsync("Trước khi nạp tất cả Driver thiếu");
+            await EnsureRestorePointCreatedAsync("Trước khi cài/nạp " + targets.Count + " driver");
 
             if (btnAutoInstallAll != null) btnAutoInstallAll.Enabled = false;
             btnScanMissing.Enabled = false;
@@ -2202,13 +2295,13 @@ namespace DriverChecker
             prgMissing.Visible = true;
             prgMissing.Style = ProgressBarStyle.Blocks;
             prgMissing.Minimum = 0;
-            prgMissing.Maximum = problemItems.Count;
+            prgMissing.Maximum = 100;
             prgMissing.Value = 0;
 
             bool hasIntelChipset = false;
-            foreach (var d in problemItems)
+            foreach (var d in targets)
             {
-                if (d.VendorName == "Intel" && (d.CleanHwId.Contains("DEV_7A") || d.CleanHwId.Contains("DEV_46") || d.CleanHwId.Contains("INTC10") || d.Name.ToLower().Contains("sm bus")))
+                if (!d.HasUpdate && d.VendorName == "Intel" && (d.CleanHwId.Contains("DEV_7A") || d.CleanHwId.Contains("DEV_46") || d.CleanHwId.Contains("INTC10") || d.Name.ToLower().Contains("sm bus")))
                 {
                     hasIntelChipset = true;
                     break;
@@ -2223,25 +2316,47 @@ namespace DriverChecker
 
             int successCount = 0;
             int failedCount = 0;
+            bool rebootReq = false;
 
-            for (int i = 0; i < problemItems.Count; i++)
+            for (int i = 0; i < targets.Count; i++)
             {
-                var item = problemItems[i];
-                prgMissing.Value = i + 1;
-                lblSelectedHwIdInfo.Text = string.Format("Đang tự động cài ({0}/{1}): {2} ({3})...", i + 1, problemItems.Count, item.Name, item.CleanHwId);
+                var item = targets[i];
+                string prefix = string.Format("({0}/{1}) {2}", i + 1, targets.Count, item.Name);
+                bool ok = false;
 
-                bool ok = await InstallDriverFromCatalogCoreAsync(item.CleanHwId);
+                if (item.HasUpdate)
+                {
+                    bool itemReboot = false;
+                    ok = await Task.Run(new Func<bool>(delegate()
+                    {
+                        bool rb;
+                        bool res = InstallWindowsUpdateSyncWithProgress(item, out rb);
+                        itemReboot = rb;
+                        return res;
+                    }));
+                    if (itemReboot) rebootReq = true;
+                }
+                else
+                {
+                    lblSelectedHwIdInfo.Text = string.Format("Đang tìm gói .CAB {0} ({1})...", prefix, item.CleanHwId);
+                    ok = await InstallDriverFromCatalogCoreAsync(item.CleanHwId, prefix);
+                    AuditLogs.Add(new AuditLogItem("Nạp Driver (.CAB)", item.Name, item.CleanHwId, ok ? "Thành công" : "Thất bại", "Microsoft Update Catalog"));
+                }
+
                 if (ok) successCount++;
                 else failedCount++;
             }
 
             try
             {
-                var psi = new ProcessStartInfo("pnputil.exe", "/scan-devices");
-                psi.CreateNoWindow = true;
-                psi.UseShellExecute = false;
-                var p = Process.Start(psi);
-                p.WaitForExit();
+                await Task.Run(new Action(delegate()
+                {
+                    var psi = new ProcessStartInfo("pnputil.exe", "/scan-devices");
+                    psi.CreateNoWindow = true;
+                    psi.UseShellExecute = false;
+                    var p = Process.Start(psi);
+                    p.WaitForExit();
+                }));
             }
             catch { }
 
@@ -2251,21 +2366,30 @@ namespace DriverChecker
 
             await ScanMissingDevicesAsync(false);
 
-            MessageBox.Show(
-                string.Format("Đã hoàn tất quá trình tự động cài đặt Driver!\n\n" +
-                              "- Cài đặt thành công: {0} thiết bị\n" +
-                              "- Thiết bị cần tra cứu thêm: {1}\n\n" +
-                              "Các thiết bị đã được kích hoạt trực tiếp trong hệ thống mà không cần mở trình duyệt.",
-                              successCount, failedCount),
-                "Kết quả Cài đặt Tự động",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Information
-            );
+            string summary = string.Format(
+                "Đã hoàn tất quá trình cài đặt & nạp Driver!\n\n" +
+                "- Cài đặt thành công: {0} thiết bị\n" +
+                "- Cần kiểm tra / tải thêm từ hãng: {1}",
+                successCount, failedCount);
+
+            if (rebootReq)
+            {
+                if (MessageBox.Show(summary + "\n\nMột số driver yêu cầu khởi động lại máy để hoàn tất.\nBạn có muốn Restart máy ngay bây giờ không?",
+                    "Cần khởi động lại", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                {
+                    Process.Start("shutdown.exe", "/r /t 5 /c \"Khởi động lại để hoàn tất cập nhật Driver.\"");
+                }
+            }
+            else
+            {
+                MessageBox.Show(summary, "Kết quả Cài đặt Tự động", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
         }
 
-        private async Task<bool> InstallDriverFromCatalogCoreAsync(string rawHwId)
+        private async Task<bool> InstallDriverFromCatalogCoreAsync(string rawHwId, string displayLabel = "")
         {
             if (string.IsNullOrEmpty(rawHwId)) return false;
+            string label = !string.IsNullOrEmpty(displayLabel) ? displayLabel : rawHwId;
 
             return await Task.Run(new Func<bool>(delegate()
             {
@@ -2278,7 +2402,6 @@ namespace DriverChecker
                     if (!string.IsNullOrEmpty(clean)) candidates.Add(clean);
                     if (!candidates.Contains(rawHwId)) candidates.Add(rawHwId);
 
-                    // Xử lý ACPI: ACPI\VEN_INTC&DEV_1070 -> ACPI\INTC1070 và INTC1070
                     if (rawHwId.IndexOf("ACPI\\VEN_", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
                         int venPos = rawHwId.IndexOf("VEN_", StringComparison.OrdinalIgnoreCase);
@@ -2297,7 +2420,6 @@ namespace DriverChecker
                         }
                     }
 
-                    // Xử lý PCI: Cắt ngắn tới DEV_xxxx
                     int pciDevPos = rawHwId.IndexOf("&DEV_", StringComparison.OrdinalIgnoreCase);
                     if (pciDevPos > 0 && pciDevPos + 9 <= rawHwId.Length)
                     {
@@ -2331,17 +2453,14 @@ namespace DriverChecker
                                     string rowContext = searchHtml.Substring(startPos, uidPos - startPos).ToLower();
 
                                     int score = 100;
-                                    // Loại trừ kiến trúc không phù hợp (ARM / Itanium / Windows Server)
                                     if (rowContext.Contains("arm64") || rowContext.Contains("arm") || rowContext.Contains("itanium") || rowContext.Contains("ia64"))
                                         score -= 5000;
-                                    // Ưu tiên bản Windows 10/11 Client x64 chuẩn xác
                                     if (rowContext.Contains("windows 11")) score += 300;
                                     if (rowContext.Contains("windows 10")) score += 200;
                                     if (rowContext.Contains("x64") || rowContext.Contains("amd64") || rowContext.Contains("64-bit")) score += 150;
                                     if (rowContext.Contains("client")) score += 50;
                                     if (rowContext.Contains("server")) score -= 80;
 
-                                    // Lấy ngày tháng để ưu tiên bản driver mới nhất
                                     var dtMatch = System.Text.RegularExpressions.Regex.Match(rowContext, @"\b(\d{1,2}/\d{1,2}/\d{4})\b");
                                     if (dtMatch.Success)
                                     {
@@ -2389,11 +2508,13 @@ namespace DriverChecker
                     string extractDir = Path.Combine(tempDir, "extracted");
                     Directory.CreateDirectory(extractDir);
 
-                    using (var wc = new WebClient())
+                    DownloadFileWithProgress(cabUrl, cabFile, label);
+
+                    SafeInvoke(delegate()
                     {
-                        wc.Headers.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
-                        wc.DownloadFile(cabUrl, cabFile);
-                    }
+                        if (lblSelectedHwIdInfo != null)
+                            lblSelectedHwIdInfo.Text = string.Format("Đang giải nén & cài đặt {0} vào Windows...", label);
+                    });
 
                     var psiExp = new ProcessStartInfo("expand.exe", string.Format("-F:* \"{0}\" \"{1}\"", cabFile, extractDir));
                     psiExp.UseShellExecute = false;
@@ -2419,9 +2540,62 @@ namespace DriverChecker
             }));
         }
 
-        private async Task InstallDriverFromCatalogAsync(MissingDeviceItem item)
+        private async Task InstallSingleDeviceAsync(MissingDeviceItem item)
         {
-            if (item == null || string.IsNullOrEmpty(item.CleanHwId))
+            if (item == null)
+            {
+                MessageBox.Show("Vui lòng chọn một thiết bị trong danh sách!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (item.HasUpdate)
+            {
+                await EnsureRestorePointCreatedAsync("Trước khi cập nhật " + item.Name);
+                btnDirectInstallCab.Enabled = false;
+                if (btnAutoInstallAll != null) btnAutoInstallAll.Enabled = false;
+                prgMissing.Visible = true;
+
+                bool rebootReq = false;
+                bool okWu = await Task.Run(new Func<bool>(delegate()
+                {
+                    bool rb;
+                    bool res = InstallWindowsUpdateSyncWithProgress(item, out rb);
+                    rebootReq = rb;
+                    return res;
+                }));
+
+                prgMissing.Visible = false;
+                btnDirectInstallCab.Enabled = true;
+                if (btnAutoInstallAll != null) btnAutoInstallAll.Enabled = true;
+
+                if (okWu)
+                {
+                    lblSelectedHwIdInfo.Text = "Cập nhật Driver thành công: " + item.Name;
+                    if (rebootReq)
+                    {
+                        if (MessageBox.Show("Cập nhật driver thành công! Cần khởi động lại máy để hoàn tất.\nBạn có muốn Restart ngay không?",
+                            "Cần khởi động lại", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                        {
+                            Process.Start("shutdown.exe", "/r /t 5 /c \"Khởi động lại để hoàn tất cập nhật Driver.\"");
+                            return;
+                        }
+                    }
+                    else
+                    {
+                        MessageBox.Show("Đã tải và cập nhật driver chính thức từ Microsoft thành công cho:\n" + item.Name,
+                            "Thành công", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    }
+                    await ScanMissingDevicesAsync(false);
+                }
+                else
+                {
+                    MessageBox.Show("Không thể cài đặt bản cập nhật từ Windows Update cho thiết bị này. Hãy thử lại hoặc kiểm tra Windows Update.",
+                        "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+                return;
+            }
+
+            if (string.IsNullOrEmpty(item.CleanHwId))
             {
                 MessageBox.Show("Vui lòng chọn một thiết bị có mã Hardware ID hợp lệ!", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
@@ -2433,9 +2607,9 @@ namespace DriverChecker
             btnDirectInstallCab.Enabled = false;
             prgMissing.Visible = true;
             prgMissing.Style = ProgressBarStyle.Marquee;
-            lblSelectedHwIdInfo.Text = string.Format("Đang tự động tải & nạp file .CAB cho {0}...", hwId);
+            lblSelectedHwIdInfo.Text = string.Format("Đang tìm & tải gói .CAB cho {0} ({1})...", item.Name, hwId);
 
-            bool ok = await InstallDriverFromCatalogCoreAsync(hwId);
+            bool ok = await InstallDriverFromCatalogCoreAsync(hwId, item.Name);
             AuditLogs.Add(new AuditLogItem("Nạp Driver (.CAB)", item.Name, hwId, ok ? "Thành công" : "Thất bại", "Microsoft Update Catalog"));
 
             if (ok)
@@ -2479,7 +2653,7 @@ namespace DriverChecker
                 }
                 else
                 {
-                    MessageBox.Show("Không tìm thấy gói .CAB trực tiếp trên Microsoft Catalog cho mã phần cứng này.\nBạn có thể bấm \"⚡ Cài Chipset\", \"Nạp từ File / Folder\" hoặc \"Mở Web Catalog\" để tải từ hãng.",
+                    MessageBox.Show("Không tìm thấy gói .CAB trực tiếp trên Microsoft Catalog cho mã phần cứng này.\nBạn có thể bấm \"⚡ Cài Chipset Hãng\", \"Nạp từ File / Folder\" hoặc \"Web Catalog\" để tải từ hãng.",
                         "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
             }
@@ -2490,8 +2664,12 @@ namespace DriverChecker
             if (lvMissingDevices.SelectedItems.Count == 0)
             {
                 currentSelectedMissing = null;
-                lblSelectedHwIdInfo.Text = "Tích chọn thiết bị cần nạp hoặc bấm vào một dòng để xem chi tiết.";
-                if (btnDirectInstallCab != null) btnDirectInstallCab.Enabled = false;
+                lblSelectedHwIdInfo.Text = "Tích chọn thiết bị cần cài/cập nhật hoặc bấm vào một dòng để xem chi tiết.";
+                if (btnDirectInstallCab != null)
+                {
+                    btnDirectInstallCab.Text = "⚡ Cài / Nạp dòng này";
+                    btnDirectInstallCab.Enabled = false;
+                }
                 if (btnEnableDevice22 != null) btnEnableDevice22.Enabled = false;
                 if (btnOpenMsCatalog != null) btnOpenMsCatalog.Enabled = false;
                 if (btnOpenGoogleSearch != null) btnOpenGoogleSearch.Enabled = false;
@@ -2503,14 +2681,25 @@ namespace DriverChecker
             if (item == null) return;
 
             currentSelectedMissing = item;
-            lblSelectedHwIdInfo.Text = string.Format("Đang chọn: {0} ({1})  |  HWID: {2}",
-                item.Name, item.VendorName, item.CleanHwId);
+            if (item.HasUpdate)
+            {
+                string sz = item.UpdateSizeBytes > 0 ? FormatSizeBytes(item.UpdateSizeBytes) : "Chưa rõ dung lượng";
+                lblSelectedHwIdInfo.Text = string.Format("Đang chọn: {0}  |  Bản mới: {1} ({2})",
+                    item.Name, string.IsNullOrEmpty(item.NewVersion) ? "Mới nhất" : item.NewVersion, sz);
+                if (btnDirectInstallCab != null) btnDirectInstallCab.Text = "⚡ Cập nhật dòng này";
+            }
+            else
+            {
+                lblSelectedHwIdInfo.Text = string.Format("Đang chọn: {0} ({1})  |  HWID: {2}",
+                    item.Name, item.VendorName, item.CleanHwId);
+                if (btnDirectInstallCab != null) btnDirectInstallCab.Text = "⚡ Nạp .CAB dòng này";
+            }
 
             if (btnDirectInstallCab != null) btnDirectInstallCab.Enabled = true;
             if (btnEnableDevice22 != null) btnEnableDevice22.Enabled = (item.ErrorCode == 22);
-            if (btnOpenMsCatalog != null) btnOpenMsCatalog.Enabled = true;
-            if (btnOpenGoogleSearch != null) btnOpenGoogleSearch.Enabled = true;
-            if (btnCopyHwId != null) btnCopyHwId.Enabled = true;
+            if (btnOpenMsCatalog != null) btnOpenMsCatalog.Enabled = !string.IsNullOrEmpty(item.CatalogUrl);
+            if (btnOpenGoogleSearch != null) btnOpenGoogleSearch.Enabled = !string.IsNullOrEmpty(item.GoogleUrl);
+            if (btnCopyHwId != null) btnCopyHwId.Enabled = !string.IsNullOrEmpty(item.CleanHwId);
         }
 
         private void DoManualLookup(string inputHwId)
@@ -2846,6 +3035,24 @@ namespace DriverChecker
                    n.StartsWith("base system device") || n.StartsWith("pci simple communications");
         }
 
+        private bool IsDriverMatchForItem(MissingDeviceItem dev, string updateTitle)
+        {
+            if (dev == null || string.IsNullOrEmpty(updateTitle)) return false;
+            string t = updateTitle.ToLower();
+            string dName = (dev.Name ?? "").ToLower();
+            if (dName.Length >= 6 && t.Contains(dName)) return true;
+
+            string vName = (dev.VendorName ?? "").ToLower();
+            bool vendorMatch = vName.Length >= 3 && !vName.Contains("hệ thống") && !vName.Contains("microsoft") && t.Contains(vName);
+            string[] words = dName.Split(new char[] { ' ', '-', '_', '(', ')', '/', ',' }, StringSplitOptions.RemoveEmptyEntries);
+            int hits = 0;
+            foreach (string w in words)
+            {
+                if (w.Length >= 4 && t.Contains(w)) hits++;
+            }
+            return (hits >= 2) || (vendorMatch && hits >= 1);
+        }
+
         private async Task ScanMissingDevicesAsync(bool forceShowAll)
         {
             SafeInvoke(delegate()
@@ -2853,7 +3060,9 @@ namespace DriverChecker
                 if (btnScanMissing != null) btnScanMissing.Enabled = false;
                 lvMissingDevices.Items.Clear();
                 missingDeviceList.Clear();
-                lblSelectedHwIdInfo.Text = "Đang quét toàn bộ cây phần cứng Windows (PnP)...";
+                isDriverUpdateChecking = true;
+                if (btnPillUpdateHw != null) btnPillUpdateHw.Text = "Có bản mới (...)";
+                lblSelectedHwIdInfo.Text = "Đang quét toàn bộ phần cứng Windows (PnP) và phiên bản Driver hiện tại...";
             });
 
             var results = new List<MissingDeviceItem>();
@@ -2862,6 +3071,31 @@ namespace DriverChecker
             {
                 try
                 {
+                    var signedMap = new Dictionary<string, Tuple<string, string, string>>(StringComparer.OrdinalIgnoreCase);
+                    try
+                    {
+                        using (var drvSearcher = new ManagementObjectSearcher("SELECT DeviceID, DriverVersion, DriverDate, DeviceClass FROM Win32_PnPSignedDriver"))
+                        {
+                            foreach (ManagementObject drv in drvSearcher.Get())
+                            {
+                                try
+                                {
+                                    string dId = (drv["DeviceID"] ?? "").ToString().Trim();
+                                    if (string.IsNullOrEmpty(dId) || signedMap.ContainsKey(dId)) continue;
+                                    string dVer = (drv["DriverVersion"] ?? "").ToString().Trim();
+                                    string rawDate = (drv["DriverDate"] ?? "").ToString().Trim();
+                                    string dDate = "";
+                                    if (rawDate.Length >= 8)
+                                        dDate = rawDate.Substring(6, 2) + "/" + rawDate.Substring(4, 2) + "/" + rawDate.Substring(0, 4);
+                                    string dCls = (drv["DeviceClass"] ?? "").ToString().Trim();
+                                    signedMap[dId] = Tuple.Create(dVer, dDate, dCls);
+                                }
+                                catch { }
+                            }
+                        }
+                    }
+                    catch { }
+
                     using (var searcher = new ManagementObjectSearcher("SELECT Name, DeviceID, HardwareID, ConfigManagerErrorCode, PNPClass, Manufacturer, Description FROM Win32_PnPEntity"))
                     {
                         foreach (ManagementObject obj in searcher.Get())
@@ -2883,6 +3117,14 @@ namespace DriverChecker
 
                                 var item = CreateMissingDeviceFromId(name, rawHwId, errCode);
                                 item.DeviceID = devId;
+                                item.Category = (obj["PNPClass"] ?? "").ToString().Trim();
+                                Tuple<string, string, string> drvInfo;
+                                if (signedMap.TryGetValue(devId, out drvInfo))
+                                {
+                                    item.CurrentVersion = drvInfo.Item1;
+                                    item.DriverDate = drvInfo.Item2;
+                                    if (string.IsNullOrEmpty(item.Category)) item.Category = drvInfo.Item3;
+                                }
                                 results.Add(item);
                             }
                             catch { }
@@ -2891,7 +3133,7 @@ namespace DriverChecker
                 }
                 catch (Exception ex)
                 {
-                    Logger.Log("Lỗi quét missing devices: " + ex.Message);
+                    Logger.Log("Lỗi quét phần cứng & Driver: " + ex.Message);
                 }
             }));
 
@@ -2917,10 +3159,115 @@ namespace DriverChecker
 
                 UpdateMissingFilterPillStyles();
                 RenderMissingDevices();
+                lblSelectedHwIdInfo.Text = "Đã quét xong phần cứng. Đang kiểm tra bản cập nhật Driver mới từ Windows Update...";
+            });
 
-                if (missCnt == 0 && currentMissingFilterMode == "ALL")
+            // Kiểm tra bản cập nhật Driver mới từ Windows Update (chạy nền ngay sau khi hiển thị phần cứng)
+            await Task.Run(new Action(delegate()
+            {
+                try
                 {
-                    lblSelectedHwIdInfo.Text = string.Format("Hệ thống đã nhận đủ 100% Driver (0 thiết bị lỗi). Đang hiển thị toàn bộ {0} phần cứng.", totalCnt);
+                    Type sessType = Type.GetTypeFromProgID("Microsoft.Update.Session");
+                    if (sessType == null) return;
+                    dynamic session = Activator.CreateInstance(sessType);
+                    dynamic uSearcher = session.CreateUpdateSearcher();
+                    dynamic searchResult = uSearcher.Search("IsInstalled=0 and Type='Driver'");
+
+                    if (searchResult != null && searchResult.Updates != null)
+                    {
+                        foreach (dynamic upd in searchResult.Updates)
+                        {
+                            try
+                            {
+                                string title = (string)upd.Title ?? "Driver Update";
+                                long sizeBytes = 0;
+                                try
+                                {
+                                    sizeBytes = Convert.ToInt64(upd.MaxDownloadSize);
+                                    if (sizeBytes <= 0) sizeBytes = Convert.ToInt64(upd.MinDownloadSize);
+                                }
+                                catch { }
+
+                                var vm = System.Text.RegularExpressions.Regex.Match(title, @"\b\d+\.\d+(\.\d+){0,2}\b");
+                                string newVer = vm.Success ? vm.Value : "Bản mới";
+
+                                MissingDeviceItem matched = null;
+                                foreach (var d in results)
+                                {
+                                    if (!d.HasUpdate && IsDriverMatchForItem(d, title))
+                                    {
+                                        matched = d;
+                                        break;
+                                    }
+                                }
+
+                                if (matched == null)
+                                {
+                                    matched = new MissingDeviceItem
+                                    {
+                                        Name = title,
+                                        DeviceID = "WU_" + title,
+                                        CleanHwId = "Windows Update",
+                                        VendorName = "Microsoft / Hãng",
+                                        ErrorCode = 0,
+                                        ErrorDescription = "Có bản cập nhật mới",
+                                        SuggestedDriver = title,
+                                        CurrentVersion = "-"
+                                    };
+                                    results.Add(matched);
+                                }
+
+                                matched.AvailableUpdate = upd;
+                                matched.UpdateTitle = title;
+                                matched.NewVersion = newVer;
+                                matched.UpdateSizeBytes = sizeBytes;
+                                if (!IsDeviceMissingOrProblem(matched))
+                                    matched.ErrorDescription = "Có bản cập nhật mới";
+                            }
+                            catch { }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Logger.Log("Lỗi kiểm tra Windows Update Driver: " + ex.Message);
+                }
+            }));
+
+            SafeInvoke(delegate()
+            {
+                if (!object.ReferenceEquals(missingDeviceList, results)) return;
+
+                results = results.OrderByDescending(d => IsDeviceMissingOrProblem(d) ? 3 : (d.HasUpdate ? 2 : (d.ErrorCode == 22 ? 1 : 0)))
+                                 .ThenBy(d => d.Name).ToList();
+                missingDeviceList = results;
+                isDriverUpdateChecking = false;
+
+                int totalCnt = results.Count;
+                int missCnt = results.Count(d => IsDeviceMissingOrProblem(d));
+                int updCnt = results.Count(d => d.HasUpdate);
+                int disCnt = results.Count(d => d.ErrorCode == 22);
+
+                if (btnPillAllHw != null) btnPillAllHw.Text = string.Format("Tất cả ({0})", totalCnt);
+                if (btnPillMissingHw != null) btnPillMissingHw.Text = string.Format("Thiếu Driver ({0})", missCnt);
+                if (btnPillUpdateHw != null) btnPillUpdateHw.Text = string.Format("Có bản mới ({0})", updCnt);
+                if (btnPillDisabledHw != null) btnPillDisabledHw.Text = string.Format("Bị tắt - Mã 22 ({0})", disCnt);
+
+                if (!forceShowAll && missCnt == 0 && updCnt > 0 && currentMissingFilterMode == "ALL")
+                {
+                    currentMissingFilterMode = "UPDATE";
+                }
+
+                UpdateMissingFilterPillStyles();
+                RenderMissingDevices();
+
+                if (missCnt == 0 && updCnt == 0)
+                {
+                    lblSelectedHwIdInfo.Text = string.Format("Hệ thống đã nhận đủ 100% Driver và đều ở bản mới nhất ({0} phần cứng).", totalCnt);
+                }
+                else
+                {
+                    lblSelectedHwIdInfo.Text = string.Format("Quét xong: {0} thiếu Driver, {1} có bản cập nhật mới, {2} bị tắt (Mã 22). Tích chọn rồi bấm \"⚡ Cài / Nạp đã chọn\".", missCnt, updCnt, disCnt);
                 }
 
                 if (btnScanMissing != null) btnScanMissing.Enabled = true;
@@ -2942,26 +3289,32 @@ namespace DriverChecker
             foreach (var d in missingDeviceList)
             {
                 if (currentMissingFilterMode == "MISSING" && !IsDeviceMissingOrProblem(d)) continue;
+                if (currentMissingFilterMode == "UPDATE" && !d.HasUpdate) continue;
                 if (currentMissingFilterMode == "DISABLED" && d.ErrorCode != 22) continue;
 
                 if (!string.IsNullOrEmpty(kw))
                 {
-                    bool match = d.Name.ToLower().Contains(kw) ||
-                                 d.CleanHwId.ToLower().Contains(kw) ||
-                                 d.VendorName.ToLower().Contains(kw) ||
-                                 d.ErrorDescription.ToLower().Contains(kw);
+                    bool match = (d.Name ?? "").ToLower().Contains(kw) ||
+                                 (d.CleanHwId ?? "").ToLower().Contains(kw) ||
+                                 (d.VendorName ?? "").ToLower().Contains(kw) ||
+                                 (d.UpdateTitle ?? "").ToLower().Contains(kw) ||
+                                 (d.ErrorDescription ?? "").ToLower().Contains(kw);
                     if (!match) continue;
                 }
                 filtered.Add(d);
             }
 
-            if (filtered.Count == 0 && currentMissingFilterMode == "MISSING" && string.IsNullOrEmpty(kw))
+            if (filtered.Count == 0 && (currentMissingFilterMode == "MISSING" || currentMissingFilterMode == "UPDATE") && string.IsNullOrEmpty(kw))
             {
                 lvMissingDevices.ShowGroups = false;
-                lblSelectedHwIdInfo.Text = "Tuyệt vời! Không có thiết bị nào bị thiếu Driver (Bấm nút \"Tất cả\" nếu muốn xem toàn bộ phần cứng).";
+                string okMsg = (currentMissingFilterMode == "UPDATE")
+                    ? (isDriverUpdateChecking ? "Đang kiểm tra bản cập nhật Driver mới từ Windows Update..." : "Tuyệt vời! Tất cả Driver hiện tại đều đã ở phiên bản mới nhất.")
+                    : "Tuyệt vời! Không có thiết bị nào bị thiếu Driver (Bấm nút \"Tất cả\" nếu muốn xem toàn bộ phần cứng).";
+                lblSelectedHwIdInfo.Text = okMsg;
                 var okLvi = new ListViewItem("");
-                okLvi.SubItems.Add("Hoàn hảo");
-                okLvi.SubItems.Add("Tất cả thiết bị phần cứng đều đã nhận đủ Driver chuẩn");
+                okLvi.SubItems.Add(currentMissingFilterMode == "UPDATE" && isDriverUpdateChecking ? "Đang quét..." : "Hoàn hảo");
+                okLvi.SubItems.Add(currentMissingFilterMode == "UPDATE" ? (isDriverUpdateChecking ? "Đang tìm kiếm bản cập nhật Driver từ Microsoft..." : "Tất cả Driver đều đã là bản mới nhất") : "Tất cả thiết bị phần cứng đều đã nhận đủ Driver chuẩn");
+                okLvi.SubItems.Add("-");
                 okLvi.SubItems.Add("Không có chấm than vàng");
                 okLvi.SubItems.Add("OK");
                 okLvi.SubItems.Add("Bấm \"Tất cả\" trên thanh lọc để xem chi tiết mọi thiết bị");
@@ -2980,7 +3333,7 @@ namespace DriverChecker
                 foreach (var d in filtered)
                 {
                     string gKey = (groupMode == 0)
-                        ? (IsDeviceMissingOrProblem(d) ? "1_Chưa có Driver / Chấm than vàng" : (d.ErrorCode == 22 ? "2_Bị vô hiệu hóa (Mã 22)" : "3_Hoạt động tốt"))
+                        ? (IsDeviceMissingOrProblem(d) ? "1_Chưa có Driver / Chấm than vàng" : (d.HasUpdate ? "2_Có bản cập nhật mới" : (d.ErrorCode == 22 ? "3_Bị vô hiệu hóa (Mã 22)" : "4_Hoạt động tốt")))
                         : d.VendorName;
                     if (!countsByKey.ContainsKey(gKey))
                     {
@@ -3002,18 +3355,29 @@ namespace DriverChecker
             foreach (var dev in filtered)
             {
                 var lvi = new ListViewItem("");
-                lvi.SubItems.Add(dev.ErrorDescription);
+                string statusText = IsDeviceMissingOrProblem(dev)
+                    ? dev.ErrorDescription
+                    : (dev.HasUpdate ? "Có bản cập nhật mới" : dev.ErrorDescription);
+                lvi.SubItems.Add(statusText);
                 lvi.SubItems.Add(dev.Name);
+
+                string verText = string.IsNullOrEmpty(dev.CurrentVersion) ? "-" : dev.CurrentVersion;
+                if (dev.HasUpdate && !string.IsNullOrEmpty(dev.NewVersion))
+                    verText = verText + " -> " + dev.NewVersion;
+                if (dev.UpdateSizeBytes > 0)
+                    verText = verText + string.Format(" ({0:F1} MB)", dev.UpdateSizeBytes / 1048576.0);
+                lvi.SubItems.Add(verText);
+
                 lvi.SubItems.Add(dev.CleanHwId);
                 lvi.SubItems.Add(dev.VendorName);
-                lvi.SubItems.Add(dev.SuggestedDriver);
+                lvi.SubItems.Add(dev.HasUpdate && !string.IsNullOrEmpty(dev.UpdateTitle) ? dev.UpdateTitle : dev.SuggestedDriver);
                 lvi.Tag = dev;
-                lvi.Checked = IsDeviceMissingOrProblem(dev);
+                lvi.Checked = IsDeviceMissingOrProblem(dev) || dev.HasUpdate;
 
                 if (groupMode != 2)
                 {
                     string gKey = (groupMode == 0)
-                        ? (IsDeviceMissingOrProblem(dev) ? "1_Chưa có Driver / Chấm than vàng" : (dev.ErrorCode == 22 ? "2_Bị vô hiệu hóa (Mã 22)" : "3_Hoạt động tốt"))
+                        ? (IsDeviceMissingOrProblem(dev) ? "1_Chưa có Driver / Chấm than vàng" : (dev.HasUpdate ? "2_Có bản cập nhật mới" : (dev.ErrorCode == 22 ? "3_Bị vô hiệu hóa (Mã 22)" : "4_Hoạt động tốt")))
                         : dev.VendorName;
                     ListViewGroup grp;
                     if (groupMap.TryGetValue(gKey, out grp)) lvi.Group = grp;
@@ -3021,6 +3385,8 @@ namespace DriverChecker
 
                 if (IsDeviceMissingOrProblem(dev))
                     lvi.ForeColor = isDarkMode ? Color.FromArgb(248, 113, 113) : Color.FromArgb(220, 38, 38);
+                else if (dev.HasUpdate)
+                    lvi.ForeColor = isDarkMode ? Color.FromArgb(56, 189, 248) : Color.FromArgb(2, 132, 199);
                 else if (dev.ErrorCode == 22)
                     lvi.ForeColor = isDarkMode ? Color.FromArgb(251, 191, 36) : Color.FromArgb(180, 83, 9);
                 else
@@ -3035,7 +3401,7 @@ namespace DriverChecker
             }
             else
             {
-                lblSelectedHwIdInfo.Text = string.Format("Đang hiển thị {0} thiết bị. Tích chọn các thiết bị cần nạp rồi bấm \"⚡ Nạp Driver đã chọn\".", filtered.Count);
+                lblSelectedHwIdInfo.Text = string.Format("Đang hiển thị {0} thiết bị. Tích chọn các thiết bị cần cài / nạp rồi bấm \"⚡ Cài / Nạp đã chọn\".", filtered.Count);
             }
             lvMissingDevices.EndUpdate();
         }
@@ -5824,8 +6190,9 @@ namespace DriverChecker
                 sb.AppendLine("<table>");
                 sb.AppendLine("<thead><tr><th>Loại danh mục</th><th>Số lượng thiết bị</th><th>Đánh giá trạng thái</th></tr></thead>");
                 sb.AppendLine("<tbody>");
-                sb.AppendLine("<tr><td>Tổng số thiết bị phần cứng</td><td>" + deviceList.Count + "</td><td class=\"ok\">Đã nhận diện đủ</td></tr>");
+                sb.AppendLine("<tr><td>Tổng số thiết bị phần cứng</td><td>" + missingDeviceList.Count + "</td><td class=\"ok\">Đã nhận diện đủ</td></tr>");
                 sb.AppendLine("<tr><td>Thiết bị thiếu Driver (Mã 28, Chấm than vàng)</td><td>" + missingDeviceList.Count(d => IsDeviceMissingOrProblem(d)) + "</td><td>" + (missingDeviceList.Count(d => IsDeviceMissingOrProblem(d)) == 0 ? "<span class=\"ok\">0 (Đủ 100% Driver)</span>" : "<span class=\"warn\">Cần nạp thêm</span>") + "</td></tr>");
+                sb.AppendLine("<tr><td>Driver có bản cập nhật mới</td><td>" + missingDeviceList.Count(d => d.HasUpdate) + "</td><td>" + (missingDeviceList.Count(d => d.HasUpdate) == 0 ? "<span class=\"ok\">Đã mới nhất</span>" : "<span class=\"warn\">Có bản cập nhật mới</span>") + "</td></tr>");
                 sb.AppendLine("<tr><td>Thiết bị bị vô hiệu hóa (Mã 22)</td><td>" + missingDeviceList.Count(d => d.ErrorCode == 22) + "</td><td>" + (missingDeviceList.Count(d => d.ErrorCode == 22) == 0 ? "0" : "<span class=\"warn\">Có thiết bị tắt</span>") + "</td></tr>");
                 sb.AppendLine("<tr><td>Kho lưu trữ Driver Store (OEM)</td><td>" + oemDriverList.Count + " gói</td><td>" + FormatSizeBytes(oemDriverList.Sum(x => x.SizeBytes)) + "</td></tr>");
                 sb.AppendLine("</tbody></table>");
@@ -6164,323 +6531,6 @@ namespace DriverChecker
         }
 
         // ================================================================
-        //  LOGIC: QUÉT & CÀI ĐẶT DRIVER MICROSOFT
-        // ================================================================
-        private async Task RunFullScanAsync()
-        {
-            SafeInvoke(delegate()
-            {
-                btnScanDrivers.Enabled = false;
-                btnUpdateDrivers.Enabled = false;
-                lvDevices.Items.Clear();
-                deviceList.Clear();
-                updatesAvailable = 0;
-                prgDriver.Visible = true;
-                prgDriver.Style = ProgressBarStyle.Marquee;
-                lblDriverStatus.Text = "Đang quét danh sách thiết bị phần cứng trên máy...";
-            });
-
-            await Task.Run(new Action(delegate()
-            {
-                try
-                {
-                    var searcher = new ManagementObjectSearcher(
-                        "SELECT DeviceName, DeviceClass, Manufacturer, DriverVersion, DriverDate, DeviceID, HardWareID " +
-                        "FROM Win32_PnPSignedDriver WHERE DeviceName IS NOT NULL");
-
-                    foreach (ManagementObject obj in searcher.Get())
-                    {
-                        string deviceClass = (obj["DeviceClass"] ?? "").ToString().Trim();
-                        if (string.IsNullOrEmpty(deviceClass) || !CategoryNames.ContainsKey(deviceClass)) continue;
-
-                        string deviceName = (obj["DeviceName"] ?? "").ToString().Trim();
-                        if (string.IsNullOrEmpty(deviceName)) continue;
-
-                        string nameLower = deviceName.ToLower();
-                        if (nameLower.Contains("root") && nameLower.Contains("enumerator")) continue;
-                        if (nameLower == "plug and play software device enumerator") continue;
-                        if (nameLower == "microsoft system management bios driver") continue;
-
-                        string rawDate = (obj["DriverDate"] ?? "").ToString();
-                        string formattedDate = "Không rõ";
-                        if (rawDate.Length >= 8)
-                            formattedDate = rawDate.Substring(0, 4) + "-" + rawDate.Substring(4, 2) + "-" + rawDate.Substring(6, 2);
-
-                        string hwId = "";
-                        try
-                        {
-                            var hwIds = obj["HardWareID"] as string[];
-                            if (hwIds != null && hwIds.Length > 0) hwId = hwIds[0];
-                        }
-                        catch { }
-                        if (string.IsNullOrEmpty(hwId)) hwId = (obj["DeviceID"] ?? "").ToString();
-
-                        var dev = new HardwareDevice();
-                        dev.DeviceName = deviceName;
-                        dev.Category = CategoryNames.ContainsKey(deviceClass) ? CategoryNames[deviceClass] : deviceClass;
-                        dev.Manufacturer = (obj["Manufacturer"] ?? "").ToString();
-                        dev.CurrentVersion = (obj["DriverVersion"] ?? "Chưa cài").ToString();
-                        dev.DriverDate = formattedDate;
-                        dev.HardwareID = hwId;
-                        dev.Status = "Đã mới nhất";
-                        dev.StatusColor = Color.FromArgb(22, 163, 74);
-                        deviceList.Add(dev);
-                    }
-                }
-                catch { }
-            }));
-
-            deviceList = deviceList.OrderBy(d => d.Category).ThenBy(d => d.DeviceName).ToList();
-            PopulateDriverList();
-
-            SafeInvoke(delegate()
-            {
-                lblDriverStatus.Text = string.Format("Tìm thấy {0} thiết bị. Đang kiểm tra bản cập nhật từ máy chủ Microsoft...", deviceList.Count);
-            });
-
-            await Task.Run(new Action(delegate()
-            {
-                try
-                {
-                    Type sessionType = Type.GetTypeFromProgID("Microsoft.Update.Session");
-                    if (sessionType != null)
-                    {
-                        dynamic session = Activator.CreateInstance(sessionType);
-                        dynamic uSearcher = session.CreateUpdateSearcher();
-                        dynamic result = uSearcher.Search("IsInstalled=0 and Type='Driver'");
-                        int count = result.Updates.Count;
-
-                        for (int i = 0; i < count; i++)
-                        {
-                            dynamic update = result.Updates.Item(i);
-                            string updateTitle = update.Title.ToString();
-                            string newVer = ExtractVersionFromTitle(updateTitle);
-
-                            bool matched = false;
-                            foreach (var dev in deviceList)
-                            {
-                                if (IsDriverMatch(dev, updateTitle))
-                                {
-                                    dev.Status = "Có bản cập nhật mới";
-                                    dev.StatusColor = Color.FromArgb(202, 138, 4);
-                                    dev.AvailableUpdate = update;
-                                    dev.UpdateTitle = updateTitle;
-                                    dev.NewVersion = newVer;
-                                    updatesAvailable++;
-                                    matched = true;
-                                    break;
-                                }
-                            }
-
-                            if (!matched)
-                            {
-                                var newDev = new HardwareDevice();
-                                newDev.DeviceName = updateTitle;
-                                newDev.Category = "Trình điều khiển mới";
-                                newDev.CurrentVersion = "Chưa có";
-                                newDev.DriverDate = "Mới";
-                                newDev.Status = "Cần cài đặt";
-                                newDev.StatusColor = Color.FromArgb(220, 38, 38);
-                                newDev.AvailableUpdate = update;
-                                newDev.UpdateTitle = updateTitle;
-                                newDev.NewVersion = newVer;
-                                deviceList.Add(newDev);
-                                updatesAvailable++;
-                            }
-                        }
-                    }
-                }
-                catch { }
-            }));
-
-            PopulateDriverList();
-
-            SafeInvoke(delegate()
-            {
-                prgDriver.Visible = false;
-                btnScanDrivers.Enabled = true;
-                btnUpdateDrivers.Enabled = updatesAvailable > 0;
-                if (updatesAvailable > 0)
-                {
-                    lblDriverStatus.Text = string.Format("Quét xong: {0} thiết bị | Có {1} bản cập nhật mới từ Microsoft. Tích chọn và bấm \"Cài đặt Driver\".", deviceList.Count, updatesAvailable);
-                    lblDriverStatus.ForeColor = Color.FromArgb(202, 138, 4);
-                }
-                else
-                {
-                    lblDriverStatus.Text = string.Format("Quét xong: {0} thiết bị. Toàn bộ Driver trên máy đều đã ở phiên bản mới nhất!", deviceList.Count);
-                    lblDriverStatus.ForeColor = Color.FromArgb(22, 163, 74);
-                }
-            });
-        }
-
-        private void PopulateDriverList(string filter = "")
-        {
-            SafeInvoke(delegate()
-            {
-                lvDevices.BeginUpdate();
-                lvDevices.Items.Clear();
-                lvDevices.Groups.Clear();
-                lvDevices.ShowGroups = true;
-                string f = filter.ToLower();
-
-                var grpMap = new Dictionary<string, ListViewGroup>(StringComparer.OrdinalIgnoreCase);
-
-                foreach (var dev in deviceList)
-                {
-                    if (!string.IsNullOrEmpty(f))
-                    {
-                        bool match = dev.DeviceName.ToLower().Contains(f) ||
-                                     dev.Category.ToLower().Contains(f) ||
-                                     dev.Manufacturer.ToLower().Contains(f) ||
-                                     dev.Status.ToLower().Contains(f);
-                        if (!match) continue;
-                    }
-
-                    string cat = string.IsNullOrEmpty(dev.Category) ? "Thiết bị hệ thống" : dev.Category;
-                    ListViewGroup grp;
-                    if (!grpMap.TryGetValue(cat, out grp))
-                    {
-                        grp = new ListViewGroup(cat);
-                        lvDevices.Groups.Add(grp);
-                        grpMap[cat] = grp;
-                    }
-
-                    var lvi = new ListViewItem("");
-                    lvi.SubItems.Add(dev.Category);
-                    lvi.SubItems.Add(dev.DeviceName);
-                    lvi.SubItems.Add(dev.Manufacturer);
-                    lvi.SubItems.Add(dev.CurrentVersion);
-                    lvi.SubItems.Add(dev.NewVersion);
-                    lvi.SubItems.Add(dev.DriverDate);
-                    lvi.SubItems.Add(dev.Status);
-                    lvi.Tag = dev;
-                    lvi.Group = grp;
-
-                    if (dev.AvailableUpdate != null)
-                    {
-                        lvi.Checked = true;
-                        lvi.ForeColor = isDarkMode ? Color.FromArgb(251, 191, 36) : dev.StatusColor;
-                        lvi.BackColor = isDarkMode ? Color.FromArgb(51, 41, 18) : Color.FromArgb(255, 251, 235);
-                    }
-                    else
-                    {
-                        lvi.ForeColor = isDarkMode ? Color.FromArgb(52, 211, 153) : dev.StatusColor;
-                    }
-                    lvDevices.Items.Add(lvi);
-                }
-                lvDevices.EndUpdate();
-            });
-        }
-
-        private async Task InstallSelectedAsync()
-        {
-            var toInstall = new List<HardwareDevice>();
-            foreach (ListViewItem lvi in lvDevices.Items)
-            {
-                if (lvi.Checked)
-                {
-                    var dev = lvi.Tag as HardwareDevice;
-                    if (dev != null && dev.AvailableUpdate != null) toInstall.Add(dev);
-                }
-            }
-
-            if (toInstall.Count == 0)
-            {
-                MessageBox.Show("Vui lòng tích chọn ít nhất 1 driver cần cập nhật!", "Thông báo");
-                return;
-            }
-
-            if (MessageBox.Show(string.Format("Bạn có chắc chắn muốn tải và cài đặt {0} driver từ Microsoft?", toInstall.Count),
-                "Xác nhận cài đặt", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-
-            btnScanDrivers.Enabled = false;
-            btnUpdateDrivers.Enabled = false;
-            prgDriver.Visible = true;
-            prgDriver.Style = ProgressBarStyle.Continuous;
-            prgDriver.Maximum = toInstall.Count * 2 + (chkRestorePoint.Checked ? 1 : 0);
-            prgDriver.Value = 0;
-
-            if (chkRestorePoint.Checked)
-            {
-                lblDriverStatus.Text = "Đang tạo điểm khôi phục hệ thống (Restore Point)...";
-                await Task.Run(new Action(delegate() { CreateRestorePoint(); }));
-                prgDriver.Value = Math.Min(prgDriver.Value + 1, prgDriver.Maximum);
-            }
-
-            int success = 0;
-            int failed = 0;
-            bool rebootReq = false;
-
-            await Task.Run(new Action(delegate()
-            {
-                try
-                {
-                    Type sessionType = Type.GetTypeFromProgID("Microsoft.Update.Session");
-                    dynamic session = Activator.CreateInstance(sessionType);
-                    Type collType = Type.GetTypeFromProgID("Microsoft.Update.UpdateColl");
-
-                    foreach (var dev in toInstall)
-                    {
-                        SafeInvoke(delegate() { lblDriverStatus.Text = "Đang tải xuống: " + dev.DeviceName; });
-                        try
-                        {
-                            try { dev.AvailableUpdate.AcceptEula(); } catch { }
-                            dynamic dlColl = Activator.CreateInstance(collType);
-                            dlColl.Add(dev.AvailableUpdate);
-
-                            dynamic dl = session.CreateUpdateDownloader();
-                            dl.Updates = dlColl;
-                            dl.Download();
-                            SafeInvoke(delegate() { prgDriver.Value = Math.Min(prgDriver.Value + 1, prgDriver.Maximum); });
-
-                            SafeInvoke(delegate() { lblDriverStatus.Text = "Đang cài đặt: " + dev.DeviceName; });
-                            dynamic inst = session.CreateUpdateInstaller();
-                            inst.Updates = dlColl;
-                            dynamic instRes = inst.Install();
-
-                            int code = instRes.GetUpdateResult(0).ResultCode;
-                            if (code == 2 || code == 3)
-                            {
-                                success++;
-                                dev.Status = "Đã cập nhật thành công!";
-                                dev.StatusColor = Color.FromArgb(22, 163, 74);
-                                if ((bool)instRes.RebootRequired) rebootReq = true;
-                            }
-                            else
-                            {
-                                failed++;
-                                dev.Status = "Cài đặt thất bại";
-                                dev.StatusColor = Color.FromArgb(220, 38, 38);
-                            }
-                        }
-                        catch { failed++; }
-                        SafeInvoke(delegate() { prgDriver.Value = Math.Min(prgDriver.Value + 1, prgDriver.Maximum); });
-                    }
-                }
-                catch { }
-            }));
-
-            PopulateDriverList();
-            prgDriver.Visible = false;
-            btnScanDrivers.Enabled = true;
-
-            string res = string.Format("Quá trình hoàn tất!\nThành công: {0}\nThất bại: {1}", success, failed);
-            lblDriverStatus.Text = string.Format("Hoàn tất: {0} thành công, {1} thất bại.", success, failed);
-            if (rebootReq)
-            {
-                if (MessageBox.Show(res + "\n\nMột số driver yêu cầu khởi động lại máy để hoàn tất.\nBạn có muốn Restart máy ngay bây giờ không?",
-                    "Cần khởi động lại", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
-                {
-                    Process.Start("shutdown.exe", "/r /t 5 /c \"Khởi động lại để hoàn tất cập nhật Driver.\"");
-                }
-            }
-            else
-            {
-                MessageBox.Show(res, "Kết quả cài đặt", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
-        }
-
-        // ================================================================
         //  LOGIC: CÀI ĐẶT ỨNG DỤNG (WINGET & TẢI TRỰC TIẾP)
         // ================================================================
         private async Task InstallSelectedAppsAsync()
@@ -6696,7 +6746,7 @@ namespace DriverChecker
 
         private void ExportReport(object sender, EventArgs e)
         {
-            if (deviceList.Count == 0) { MessageBox.Show("Chưa có dữ liệu để xuất!", "Thông báo"); return; }
+            if (missingDeviceList.Count == 0) { MessageBox.Show("Chưa có dữ liệu để xuất!", "Thông báo"); return; }
             using (var sfd = new SaveFileDialog())
             {
                 sfd.Filter = "Text File|*.txt";
@@ -6704,42 +6754,24 @@ namespace DriverChecker
                 if (sfd.ShowDialog() == DialogResult.OK)
                 {
                     var lines = new List<string>();
-                    lines.Add("=== BÁO CÁO CẤU HÌNH & DRIVER (DRIVER CHECKER v2.0) ===");
+                    lines.Add(string.Format("=== BÁO CÁO CẤU HÌNH & DRIVER (DRIVER CHECKER v{0}) ===", AppVersion));
                     lines.Add("Tên máy tính: " + Environment.MachineName);
                     lines.Add("Thời gian xuất: " + DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss"));
                     lines.Add("----------------------------------------------------------------------");
-                    foreach (var d in deviceList)
+                    foreach (var d in missingDeviceList)
                     {
-                        lines.Add(string.Format("[{0}] {1} | Hiện tại: {2} | Mới: {3} | Trạng thái: {4}",
-                            d.Category, d.DeviceName, d.CurrentVersion, d.NewVersion, d.Status));
+                        lines.Add(string.Format("[{0}] {1} | Hãng: {2} | Hiện tại: {3} | Mới: {4} | HWID: {5}",
+                            d.HasUpdate ? "Có bản mới" : d.ErrorDescription,
+                            d.Name,
+                            d.VendorName,
+                            string.IsNullOrEmpty(d.CurrentVersion) ? "-" : d.CurrentVersion,
+                            string.IsNullOrEmpty(d.NewVersion) ? "-" : d.NewVersion,
+                            d.CleanHwId));
                     }
                     File.WriteAllLines(sfd.FileName, lines.ToArray(), Encoding.UTF8);
                     MessageBox.Show("Đã xuất báo cáo ra file: " + sfd.FileName, "Thành công");
                 }
             }
-        }
-
-        private bool IsDriverMatch(HardwareDevice dev, string updateTitle)
-        {
-            string title = updateTitle.ToLower();
-            string name = dev.DeviceName.ToLower();
-            if (title.Contains(name) || name.Contains(title)) return true;
-            var keywords = name.Split(new[] { ' ', '-', '_', '(', ')' }, StringSplitOptions.RemoveEmptyEntries).Where(w => w.Length >= 4).ToArray();
-            if (keywords.Length >= 2 && keywords.Count(k => title.Contains(k)) >= 2) return true;
-            if (!string.IsNullOrEmpty(dev.Manufacturer) && dev.Manufacturer.Length >= 3 && title.Contains(dev.Manufacturer.ToLower()))
-                if (keywords.Any(k => title.Contains(k))) return true;
-            return false;
-        }
-
-        private string ExtractVersionFromTitle(string title)
-        {
-            int lastDash = title.LastIndexOf(" - ");
-            if (lastDash > 0 && lastDash < title.Length - 3)
-            {
-                string cand = title.Substring(lastDash + 3).Trim();
-                if (cand.Length >= 3 && cand.Length <= 30 && cand.Any(char.IsDigit) && cand.Contains(".")) return cand;
-            }
-            return "";
         }
 
         private void SafeInvoke(Action action)

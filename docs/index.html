@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Driver Checker &amp; PC Manager — Cứu hộ Driver, Chẩn đoán PC &amp; Sao lưu Driver Store</title>
-  <meta name="description" content="Công cụ gọn nhẹ (~412 KB) chạy ngay không cần cài đặt cho Windows 10/11: Cứu hộ Driver thiếu (HWID/.CAB), Quản lý Driver Store (.ZIP), Driver Máy in LAN, Chẩn đoán BSOD/SMART/Pin &amp; Cài phần mềm 1-Click." />
+  <meta name="description" content="Công cụ gọn nhẹ (~416 KB) chạy ngay không cần cài đặt cho Windows 10/11: Cập nhật &amp; Nạp Driver hợp nhất (HWID/.CAB + Windows Update), hiển thị tốc độ tải thực tế, Quản lý Driver Store (.ZIP), Driver Máy in LAN, Chẩn đoán BSOD/SMART/Pin &amp; Cài phần mềm 1-Click." />
   <link rel="icon" type="image/png" href="assets/logo.png" />
   <style>
     :root {
@@ -522,18 +522,19 @@
     <header class="hero">
       <div class="hero-pill">
         <span class="hero-dot"></span>
-        <span id="versionPill">Phiên bản mới nhất v4.0 Ultimate · Chạy ngay không cần cài</span>
+        <span id="versionPill">Phiên bản mới nhất v4.1 Pro · Chạy ngay không cần cài</span>
       </div>
       <h1>Cứu hộ Driver, <span>Chẩn đoán PC &amp; Sao lưu Store</span> chỉ với 1 file .EXE</h1>
       <p>
-        Phần mềm gọn nhẹ (~412 KB) dành cho kỹ thuật viên và người dùng Windows 10/11:
-        tự động tải &amp; nạp .CAB chuẩn Microsoft Catalog, chẩn đoán BSOD/SMART/Pin,
+        Phần mềm gọn nhẹ (~416 KB) dành cho kỹ thuật viên và người dùng Windows 10/11:
+        hợp nhất Cập nhật &amp; Nạp Driver (theo dõi tốc độ tải &amp; dung lượng theo thời gian thực),
+        tự động tải .CAB chuẩn Microsoft Catalog, chẩn đoán BSOD/SMART/Pin,
         quét Driver Máy in LAN và sao lưu Driver Store nén .ZIP sạch sẽ.
       </p>
 
       <div class="hero-cta-row">
-        <a class="btn-primary" id="primaryDlBtn" href="https://github.com/hoangdiep99/DriverChecker/releases/download/v4.0/DriverChecker.exe">
-          ⬇️ <span id="primaryDlText">Tải Driver Checker v4.0 (.EXE chạy ngay)</span>
+        <a class="btn-primary" id="primaryDlBtn" href="https://github.com/hoangdiep99/DriverChecker/releases/download/v4.1/DriverChecker.exe">
+          ⬇️ <span id="primaryDlText">Tải Driver Checker v4.1 (.EXE chạy ngay)</span>
         </a>
         <a class="btn-ghost" href="#download">Xem chi tiết bản tải &amp; CLI</a>
       </div>
@@ -544,11 +545,11 @@
           <div class="stat-label">Tổng lượt tải</div>
         </div>
         <div class="stat-item">
-          <div class="stat-value" id="latestVersion">v4.0</div>
+          <div class="stat-value" id="latestVersion">v4.1</div>
           <div class="stat-label">Phiên bản hiện tại</div>
         </div>
         <div class="stat-item">
-          <div class="stat-value" id="fileSizeStat">412 KB</div>
+          <div class="stat-value" id="fileSizeStat">416 KB</div>
           <div class="stat-label">File đơn Portable</div>
         </div>
         <div class="stat-item">
@@ -569,10 +570,10 @@
           <div class="dl-os">🪟 Windows 10 / 11 (x64 &amp; x86)</div>
           <div class="dl-file">DriverChecker.exe</div>
           <div class="dl-meta">
-            <span id="sizeExe">412 KB · Single EXE Portable</span>
+            <span id="sizeExe">416 KB · Single EXE Portable</span>
             <span id="dlExe">Lượt tải: —</span>
           </div>
-          <a class="dl-btn" id="linkExe" href="https://github.com/hoangdiep99/DriverChecker/releases/download/v4.0/DriverChecker.exe">
+          <a class="dl-btn" id="linkExe" href="https://github.com/hoangdiep99/DriverChecker/releases/download/v4.1/DriverChecker.exe">
             ⬇️ Tải DriverChecker.exe
           </a>
         </div>
@@ -594,13 +595,13 @@
     <!-- Features Section -->
     <section class="section" id="features">
       <h2 class="section-title">Tại sao kỹ thuật viên nên có trong USB cứu hộ?</h2>
-      <p class="section-sub">Gom đủ 7 công cụ cốt lõi để xử lý Driver, Máy in và bắt bệnh PC chỉ trong ~412 KB</p>
+      <p class="section-sub">Gom gọn 6 phân hệ cốt lõi để xử lý Driver, Máy in và bắt bệnh PC chỉ trong ~416 KB</p>
 
       <div class="feat-grid">
         <div class="feat-card">
           <div class="feat-icon">⚡</div>
-          <h3>Nạp .CAB 1-Click &amp; Chipset Intel/AMD</h3>
-          <p>Nhận diện thiết bị chấm than vàng (Mã 28) &amp; thiết bị tắt (Mã 22), lọc chuẩn gói Windows 10/11 x64 từ Microsoft Update Catalog và nạp ngầm qua <code>pnputil</code>.</p>
+          <h3>Cập nhật &amp; Nạp Driver 1-Click (.CAB / Update)</h3>
+          <p>Hợp nhất quét Driver thiếu (Mã 28/22) và kiểm tra bản mới Windows Update, tự động tải .CAB / Chipset Intel &amp; AMD kèm hiển thị tốc độ tải (MB/s) &amp; dung lượng file thực tế.</p>
         </div>
         <div class="feat-card">
           <div class="feat-icon">🛠️</div>
@@ -664,7 +665,7 @@
           <h3>2️⃣ Quy trình cài lại Windows chuẩn</h3>
           <ul class="usage-list">
             <li><strong>Trước khi cài Win:</strong> Vào tab <strong>Quản lý Driver Store</strong> → chọn gói đang dùng → sao lưu ra USB (hỗ trợ nén <code>.zip</code>).</li>
-            <li><strong>Sau khi cài Win:</strong> Mở tab <strong>Nạp Driver thiếu (HWID)</strong> để nạp từ folder/zip đã lưu hoặc bấm <strong>⚡ Nạp Driver đã chọn</strong> để tự lấy <code>.CAB</code> từ Microsoft.</li>
+            <li><strong>Sau khi cài Win:</strong> Mở tab <strong>Cập nhật &amp; Nạp Driver</strong> để nạp từ folder/zip đã lưu hoặc bấm <strong>⚡ Cài / Nạp đã chọn</strong> để tự lấy bản cập nhật &amp; gói <code>.CAB</code> từ Microsoft (hiển thị tốc độ tải &amp; dung lượng).</li>
             <li>Cuối cùng mở tab <strong>Chẩn đoán &amp; Cứu hộ</strong> để xuất <strong>Biên bản bàn giao HTML</strong> cho khách.</li>
           </ul>
         </div>
@@ -717,9 +718,9 @@ DriverChecker.exe /restore "D:\DriverBackup"</pre>
         document.getElementById("totalDownloads").textContent = totalDownloads.toLocaleString("vi-VN");
 
         const latest = releases[0];
-        const tag = latest.tag_name || "v4.0";
+        const tag = latest.tag_name || "v4.1";
         document.getElementById("latestVersion").textContent = tag;
-        document.getElementById("versionPill").textContent = `Phiên bản mới nhất ${tag} Ultimate · Chạy ngay không cần cài`;
+        document.getElementById("versionPill").textContent = `Phiên bản mới nhất ${tag} Pro · Chạy ngay không cần cài`;
 
         const exeAsset = (latest.assets || []).find((a) => a.name === "DriverChecker.exe") || (latest.assets || [])[0];
         if (exeAsset) {
