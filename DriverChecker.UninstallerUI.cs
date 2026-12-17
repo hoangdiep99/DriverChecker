@@ -302,7 +302,7 @@ namespace DriverChecker
             btnNormalUninst.Click += async delegate(object s, EventArgs e) { await RunUninstallWorkflowAsync(false); };
 
             Button btnBuster = new Button();
-            btnBuster.Text = "⚡ Cưỡng bức diệt (Buster)";
+            btnBuster.Text = "Cưỡng bức diệt (Buster)";
             btnBuster.Location = new Point(201, 34);
             btnBuster.Size = new Size(195, 36);
             btnBuster.FlatStyle = FlatStyle.Flat;
@@ -327,7 +327,7 @@ namespace DriverChecker
             btnPreviewOnly.Click += async delegate(object s, EventArgs e) { await PreviewRemnantsOfSelectedAsync(); };
 
             Button btnLock4 = new Button();
-            btnLock4.Text = "🛡️ Khóa 4 lớp";
+            btnLock4.Text = "Khóa 4 lớp (Shield)";
             btnLock4.Location = new Point(577, 34);
             btnLock4.Size = new Size(128, 36);
             btnLock4.FlatStyle = FlatStyle.Flat;
@@ -341,7 +341,7 @@ namespace DriverChecker
             btnLock4.Click += delegate(object s, EventArgs e) { BlockSelectedAppWith4LayerShield(); };
 
             Button btnSafeMode = new Button();
-            btnSafeMode.Text = "🔄 Safe Mode Diệt & Quay lại";
+            btnSafeMode.Text = "Safe Mode Diệt & Quay lại";
             btnSafeMode.Location = new Point(713, 34);
             btnSafeMode.Size = new Size(210, 36);
             btnSafeMode.FlatStyle = FlatStyle.Flat;
@@ -405,7 +405,7 @@ namespace DriverChecker
             };
 
             Button btnOpenLoc = new Button();
-            btnOpenLoc.Text = "📂 Mở vị trí / Regedit";
+            btnOpenLoc.Text = "Mở vị trí / Regedit";
             btnOpenLoc.Location = new Point(570, 9);
             btnOpenLoc.Size = new Size(165, 28);
             btnOpenLoc.FlatStyle = FlatStyle.Flat;
@@ -415,7 +415,7 @@ namespace DriverChecker
             btnOpenLoc.Click += delegate(object s, EventArgs e) { OpenSelectedRemnantLocation(); };
 
             Button btnCheckLocks = new Button();
-            btnCheckLocks.Text = "🔒 Check khóa File";
+            btnCheckLocks.Text = "Check khóa File";
             btnCheckLocks.Location = new Point(742, 9);
             btnCheckLocks.Size = new Size(140, 28);
             btnCheckLocks.FlatStyle = FlatStyle.Flat;
@@ -458,7 +458,7 @@ namespace DriverChecker
             lblRemnantSummary.UseMnemonic = false;
 
             Button btnQuarantine = new Button();
-            btnQuarantine.Text = "📦 Đưa vào Kho cách ly (An toàn 1-Click khôi phục)";
+            btnQuarantine.Text = "Đưa vào Kho cách ly (Khôi phục 1-Click)";
             btnQuarantine.Location = new Point(18, 32);
             btnQuarantine.Size = new Size(340, 35);
             btnQuarantine.FlatStyle = FlatStyle.Flat;
@@ -472,7 +472,7 @@ namespace DriverChecker
             btnQuarantine.Click += async delegate(object s, EventArgs e) { await ExecuteRemnantCleanupAsync(false); };
 
             Button btnPermDelete = new Button();
-            btnPermDelete.Text = "🔥 Xóa sạch vĩnh viễn";
+            btnPermDelete.Text = "Xóa sạch vĩnh viễn";
             btnPermDelete.Location = new Point(366, 32);
             btnPermDelete.Size = new Size(175, 35);
             btnPermDelete.FlatStyle = FlatStyle.Flat;
@@ -486,7 +486,7 @@ namespace DriverChecker
             btnPermDelete.Click += async delegate(object s, EventArgs e) { await ExecuteRemnantCleanupAsync(true); };
 
             Button btnExportUninstallReport = new Button();
-            btnExportUninstallReport.Text = "📄 Xuất Báo cáo (.HTML/.TXT)";
+            btnExportUninstallReport.Text = "Xuất Báo cáo (.HTML/.TXT)";
             btnExportUninstallReport.Location = new Point(550, 32);
             btnExportUninstallReport.Size = new Size(210, 35);
             btnExportUninstallReport.FlatStyle = FlatStyle.Flat;
@@ -639,7 +639,7 @@ namespace DriverChecker
             lblTpl.AutoSize = true;
 
             Button btnApplyTpl = new Button();
-            btnApplyTpl.Text = "⚡ Quét & Gỡ theo Bản khuôn đang chọn";
+            btnApplyTpl.Text = "Quét & Gỡ theo Bản khuôn đang chọn";
             btnApplyTpl.Location = new Point(540, 4);
             btnApplyTpl.Size = new Size(270, 30);
             btnApplyTpl.FlatStyle = FlatStyle.Flat;
@@ -699,7 +699,7 @@ namespace DriverChecker
             lblQ.AutoSize = true;
 
             Button btnRestore = new Button();
-            btnRestore.Text = "↩️ Khôi phục 1-Click";
+            btnRestore.Text = "Khôi phục 1-Click";
             btnRestore.Location = new Point(525, 3);
             btnRestore.Size = new Size(155, 29);
             btnRestore.FlatStyle = FlatStyle.Flat;
@@ -711,7 +711,7 @@ namespace DriverChecker
             btnRestore.Click += delegate(object s, EventArgs e) { RestoreSelectedQuarantineBatch(); };
 
             Button btnDelBatch = new Button();
-            btnDelBatch.Text = "🗑️ Xóa hẳn lô";
+            btnDelBatch.Text = "Xóa hẳn lô";
             btnDelBatch.Location = new Point(688, 3);
             btnDelBatch.Size = new Size(115, 29);
             btnDelBatch.FlatStyle = FlatStyle.Flat;
@@ -778,7 +778,7 @@ namespace DriverChecker
             txtShieldPath.Size = new Size(340, 25);
 
             Button btnAddShield = new Button();
-            btnAddShield.Text = "🛡️ Kích hoạt 4 lớp";
+            btnAddShield.Text = "Kích hoạt 4 lớp";
             btnAddShield.Location = new Point(702, 29);
             btnAddShield.Size = new Size(135, 29);
             btnAddShield.FlatStyle = FlatStyle.Flat;
@@ -818,7 +818,7 @@ namespace DriverChecker
             };
 
             Button btnWinPeHive = new Button();
-            btnWinPeHive.Text = SafeModeWinPeHelper.IsOfflineHiveMounted() ? "⏏️ Gỡ Offline Hive WinPE" : "💿 Nạp Offline Hive (WinPE)";
+            btnWinPeHive.Text = SafeModeWinPeHelper.IsOfflineHiveMounted() ? "Gỡ Offline Hive WinPE" : "Nạp Offline Hive (WinPE)";
             btnWinPeHive.Location = new Point(260, 63);
             btnWinPeHive.Size = new Size(205, 28);
             btnWinPeHive.FlatStyle = FlatStyle.Flat;
@@ -828,7 +828,7 @@ namespace DriverChecker
                 if (SafeModeWinPeHelper.IsOfflineHiveMounted())
                 {
                     SafeModeWinPeHelper.UnloadOfflineWindowsHives();
-                    btnWinPeHive.Text = "💿 Nạp Offline Hive (WinPE)";
+                    btnWinPeHive.Text = "Nạp Offline Hive (WinPE)";
                     MessageBox.Show("Đã gỡ an toàn Registry Offline.", "WinPE");
                 }
                 else
@@ -838,14 +838,14 @@ namespace DriverChecker
                     MessageBox.Show(msg, ok ? "WinPE Offline Ready" : "Thông báo");
                     if (ok)
                     {
-                        btnWinPeHive.Text = "⏏️ Gỡ Offline Hive WinPE";
+                        btnWinPeHive.Text = "Gỡ Offline Hive WinPE";
                         await ScanInstalledAppsAsync(false);
                     }
                 }
             };
 
             Button btnRestoreNormalBoot = new Button();
-            btnRestoreNormalBoot.Text = "🔧 Hủy cờ Safe Mode (Khôi phục Boot thường)";
+            btnRestoreNormalBoot.Text = "Hủy cờ Safe Mode (Khôi phục Boot thường)";
             btnRestoreNormalBoot.Location = new Point(475, 63);
             btnRestoreNormalBoot.Size = new Size(290, 28);
             btnRestoreNormalBoot.FlatStyle = FlatStyle.Flat;
@@ -884,29 +884,60 @@ namespace DriverChecker
 
         private async Task ScanInstalledAppsAsync(bool forceRefreshMft)
         {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
             SafeInvoke(delegate()
             {
-                lblUninstStatus.Text = "Đang quét NTFS $MFT & tổng hợp phần mềm (Win32, Store, Steam, Scoop, Portable, Bóng ma)...";
-                lblMftStatusBadge.Text = "$MFT Cache: Đang lập chỉ mục...";
+                lblUninstStatus.Text = "Đang tải nhanh danh sách phần mềm (Win32, Store, Steam, Scoop, Bóng ma)...";
+                lblMftStatusBadge.Text = "$MFT Cache: Đang chuẩn bị...";
             });
 
-            MftSessionCache cacheOut = null;
-            var apps = await Task.Run(new Func<List<InstalledAppEntry>>(delegate()
+            // Phase 1 (< 0.3s): Hiện danh sách ứng dụng ngay lập tức không chờ $MFT
+            HashSet<string> knownPaths = null;
+            var fastApps = await Task.Run(new Func<List<InstalledAppEntry>>(delegate()
             {
-                return MultiSourceAppScanner.ScanAllApplications(forceRefreshMft, out cacheOut);
+                return MultiSourceAppScanner.ScanFastInitialApps(out knownPaths);
+            }));
+
+            installedAppsList = fastApps;
+            SafeInvoke(delegate()
+            {
+                UpdateAppFilterPillStyles();
+                RenderInstalledAppsList();
+                int pupCnt = fastApps.Count(a => a.RiskScore >= 25);
+                int ghostCnt = fastApps.Count(a => a.SourceType == "Registry Ghost");
+                lblUninstStatus.Text = string.Format("Đã tải {0} phần mềm trong {1} ms ({2} PUP/Crack, {3} Bóng ma). Đang lập chỉ mục $MFT & xác thực nền...",
+                    fastApps.Count, sw.ElapsedMilliseconds, pupCnt, ghostCnt);
+                lblMftStatusBadge.Text = "$MFT Cache: Đang lập chỉ mục thư mục...";
+            });
+
+            // Phase 2 (Nền): Lập chỉ mục thư mục NTFS $MFT + tìm Portable mở rộng + kiểm tra chữ ký số cho app nghi ngờ
+            MftSessionCache cacheOut = null;
+            var enrichedCopy = new List<InstalledAppEntry>(fastApps);
+            bool anyChanged = await Task.Run(new Func<bool>(delegate()
+            {
+                cacheOut = MftFastScanner.GetOrBuildCache(forceRefreshMft);
+                return MultiSourceAppScanner.EnrichWithMftAndAuthenticode(enrichedCopy, knownPaths, cacheOut);
             }));
 
             mftSessionCache = cacheOut;
-            installedAppsList = apps;
+            if (anyChanged)
+            {
+                installedAppsList = MultiSourceAppScanner.SortAppsList(enrichedCopy);
+            }
 
+            sw.Stop();
             SafeInvoke(delegate()
             {
                 if (mftSessionCache != null) lblMftStatusBadge.Text = mftSessionCache.SummaryText;
-                UpdateAppFilterPillStyles();
-                RenderInstalledAppsList();
-                int pupCnt = apps.Count(a => a.RiskScore >= 25);
-                int ghostCnt = apps.Count(a => a.SourceType == "Registry Ghost");
-                lblUninstStatus.Text = string.Format("Tìm thấy {0} phần mềm ({1} nghi ngờ PUP/Crack, {2} gói Bóng ma). Tích chọn để gỡ hoặc quét tàn dư.", apps.Count, pupCnt, ghostCnt);
+                if (anyChanged)
+                {
+                    UpdateAppFilterPillStyles();
+                    RenderInstalledAppsList();
+                }
+                int pupCnt = installedAppsList.Count(a => a.RiskScore >= 25);
+                int ghostCnt = installedAppsList.Count(a => a.SourceType == "Registry Ghost");
+                lblUninstStatus.Text = string.Format("Hoàn tất ({0} ms): {1} phần mềm ({2} nghi ngờ PUP/Crack, {3} gói Bóng ma). Tích chọn để gỡ hoặc quét tàn dư.",
+                    sw.ElapsedMilliseconds, installedAppsList.Count, pupCnt, ghostCnt);
             });
         }
 

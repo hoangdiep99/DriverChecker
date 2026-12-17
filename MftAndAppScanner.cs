@@ -291,21 +291,17 @@ namespace DriverChecker
                                 if (!string.IsNullOrEmpty(name))
                                 {
                                     bool isDir = (fileAttr & FILE_ATTRIBUTE_DIRECTORY) != 0;
-                                    var rec = new MftNodeRecord
+                                    if (isDir)
                                     {
-                                        Frn = frn,
-                                        ParentFrn = parentFrn,
-                                        Name = name,
-                                        IsDirectory = isDir
-                                    };
-                                    vol.Nodes[frn] = rec;
+                                        var rec = new MftNodeRecord
+                                        {
+                                            Frn = frn,
+                                            ParentFrn = parentFrn,
+                                            Name = name,
+                                            IsDirectory = true
+                                        };
+                                        vol.Nodes[frn] = rec;
 
-                                    // Chỉ lập chỉ mục tra cứu nhanh cho thư mục & file thực thi/config chính để tiết kiệm RAM
-                                    if (isDir || name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
-                                        name.EndsWith(".sys", StringComparison.OrdinalIgnoreCase) ||
-                                        name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ||
-                                        name.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
-                                    {
                                         List<ulong> list;
                                         if (!vol.LowerNameToFrns.TryGetValue(name, out list))
                                         {
@@ -469,33 +465,30 @@ namespace DriverChecker
             "miner", "kryptex", "nicehash", "winrar crack", "repack"
         };
 
-        public static List<InstalledAppEntry> ScanAllApplications(bool forceRefreshMft, out MftSessionCache mftCache)
+        public static List<InstalledAppEntry> ScanFastInitialApps(out HashSet<string> knownPaths)
         {
-            mftCache = MftFastScanner.GetOrBuildCache(forceRefreshMft);
             var apps = new List<InstalledAppEntry>();
-            var knownPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            knownPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            // 1. Win32 Registry (kèm nhận diện Bóng ma + Offline WinPE hive nếu đang mount)
+            // 1. Win32 Registry + Registry Ghost + Offline WinPE
             ScanWin32Registry(apps, knownPaths);
 
-            // 2. Store / AppX Packages
+            // 2. Store / AppX đọc trực tiếp từ Registry (~20ms, không spawn PowerShell)
             if (!SafeModeWinPeHelper.IsWinPeEnvironment())
             {
-                ScanAppXPackages(apps);
+                ScanAppXPackagesFast(apps);
             }
 
-            // 3. Steam & Scoop
+            // 3. Steam, Scoop & thư mục Portable phổ biến
             ScanSteamApps(apps, knownPaths);
             ScanScoopApps(apps, knownPaths);
+            ScanPortableApps(apps, knownPaths, null);
 
-            // 4. Portable Apps (từ $MFT cache hoặc thư mục Portable)
-            ScanPortableApps(apps, knownPaths, mftCache);
-
-            // 5. Chấm điểm PUP/Crack & khớp Bản khuôn gỡ nhanh
+            // 4. Chấm điểm nhanh theo từ khóa/vị trí & khớp Bản khuôn gỡ nhanh
             var templates = InstallMonitorEngine.LoadAllTemplates();
             foreach (var app in apps)
             {
-                ScorePupAndAuthenticode(app);
+                ScorePupFastOnly(app);
                 var matchedTpl = InstallMonitorEngine.FindMatchingTemplate(app.Name, app.Publisher, templates);
                 if (matchedTpl != null)
                 {
@@ -504,10 +497,90 @@ namespace DriverChecker
                 }
             }
 
+            return SortAppsList(apps);
+        }
+
+        public static List<InstalledAppEntry> SortAppsList(List<InstalledAppEntry> apps)
+        {
             return apps.OrderByDescending(a => a.RiskScore)
                        .ThenBy(a => a.SourceType == "Registry Ghost" ? 0 : 1)
                        .ThenBy(a => a.Name)
                        .ToList();
+        }
+
+        public static bool EnrichWithMftAndAuthenticode(List<InstalledAppEntry> apps, HashSet<string> knownPaths, MftSessionCache cache)
+        {
+            bool changed = false;
+            if (cache != null)
+            {
+                int beforeCnt = apps.Count;
+                foreach (string p in MftFastScanner.SearchPathsByKeywords(cache, new string[] { "portable" }, true, 25))
+                {
+                    try
+                    {
+                        if (Directory.Exists(p))
+                        {
+                            string norm = p.TrimEnd('\\');
+                            if (!knownPaths.Contains(norm))
+                                AddPortableDirAsApp(apps, knownPaths, norm);
+                        }
+                    }
+                    catch { }
+                }
+                if (apps.Count > beforeCnt)
+                {
+                    var templates = InstallMonitorEngine.LoadAllTemplates();
+                    for (int i = beforeCnt; i < apps.Count; i++)
+                    {
+                        ScorePupFastOnly(apps[i]);
+                        var matchedTpl = InstallMonitorEngine.FindMatchingTemplate(apps[i].Name, apps[i].Publisher, templates);
+                        if (matchedTpl != null)
+                        {
+                            apps[i].HasUninstallTemplate = true;
+                            apps[i].MatchedTemplateName = matchedTpl.AppNamePattern;
+                        }
+                    }
+                    changed = true;
+                }
+            }
+
+            // Chỉ kiểm tra chữ ký số cho app nghi ngờ hoặc thiếu Publisher để không làm chậm hàng trăm app chuẩn
+            foreach (var app in apps)
+            {
+                if (app.SourceType == "Store/AppX" || string.IsNullOrEmpty(app.ExecutablePath)) continue;
+                if (app.RiskScore == 0 && !string.IsNullOrEmpty(app.Publisher)) continue;
+                if (!File.Exists(app.ExecutablePath)) continue;
+
+                bool hasCert = false;
+                try
+                {
+                    var cert = X509Certificate.CreateFromSignedFile(app.ExecutablePath);
+                    if (cert != null) { hasCert = true; cert.Reset(); }
+                }
+                catch { hasCert = false; }
+
+                if (!hasCert && !app.RiskReason.Contains("chữ ký số"))
+                {
+                    app.RiskScore = Math.Min(100, app.RiskScore + 15);
+                    if (app.RiskScore >= 60) app.RiskLevel = "Nguy hiểm / Crack";
+                    else if (app.RiskScore >= 25) app.RiskLevel = "Nghi ngờ PUP";
+                    if (string.IsNullOrEmpty(app.Publisher))
+                    {
+                        app.RiskReason = string.IsNullOrEmpty(app.RiskReason) ? "Không có chữ ký số & thiếu Hãng" : (app.RiskReason + "; Không có chữ ký số & thiếu Hãng");
+                    }
+                    changed = true;
+                }
+            }
+            return changed;
+        }
+
+        public static List<InstalledAppEntry> ScanAllApplications(bool forceRefreshMft, out MftSessionCache mftCache)
+        {
+            HashSet<string> knownPaths;
+            var apps = ScanFastInitialApps(out knownPaths);
+            mftCache = MftFastScanner.GetOrBuildCache(forceRefreshMft);
+            EnrichWithMftAndAuthenticode(apps, knownPaths, mftCache);
+            return SortAppsList(apps);
         }
 
         private static void ScanWin32Registry(List<InstalledAppEntry> apps, HashSet<string> knownPaths)
@@ -616,6 +689,58 @@ namespace DriverChecker
                 }
                 catch { }
             }
+        }
+
+        private static void ScanAppXPackagesFast(List<InstalledAppEntry> apps)
+        {
+            try
+            {
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                using (var repo = Registry.CurrentUser.OpenSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages"))
+                {
+                    if (repo == null) return;
+                    foreach (string pkgFull in repo.GetSubKeyNames())
+                    {
+                        try
+                        {
+                            if (pkgFull.StartsWith("Microsoft.VCLibs", StringComparison.OrdinalIgnoreCase) ||
+                                pkgFull.StartsWith("Microsoft.NET.", StringComparison.OrdinalIgnoreCase) ||
+                                pkgFull.StartsWith("Microsoft.UI.Xaml", StringComparison.OrdinalIgnoreCase) ||
+                                pkgFull.StartsWith("Microsoft.Services.Store", StringComparison.OrdinalIgnoreCase) ||
+                                pkgFull.StartsWith("Microsoft.WindowsAppRuntime", StringComparison.OrdinalIgnoreCase) ||
+                                pkgFull.Contains(".Resource"))
+                                continue;
+
+                            using (var sk = repo.OpenSubKey(pkgFull))
+                            {
+                                if (sk == null) continue;
+                                string rootDir = (sk.GetValue("PackageRootFolder") ?? "").ToString().Trim();
+                                if (rootDir.ToLower().Contains("\\systemapps\\")) continue;
+
+                                string[] parts = pkgFull.Split('_');
+                                string shortName = parts.Length > 0 ? parts[0] : pkgFull;
+                                string ver = parts.Length > 1 ? parts[1] : "";
+                                if (!seen.Add(shortName)) continue;
+
+                                string pub = (sk.GetValue("DisplayName") ?? "").ToString().Trim();
+                                if (pub.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase)) pub = "";
+
+                                apps.Add(new InstalledAppEntry
+                                {
+                                    Name = string.IsNullOrEmpty(pub) ? shortName : pub,
+                                    Publisher = shortName.Contains(".") ? shortName.Substring(0, shortName.IndexOf('.')) : "Microsoft Store",
+                                    Version = ver,
+                                    SourceType = "Store/AppX",
+                                    PackageFullName = pkgFull,
+                                    InstallLocation = rootDir
+                                });
+                            }
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
         }
 
         private static void ScanAppXPackages(List<InstalledAppEntry> apps)
@@ -856,7 +981,7 @@ namespace DriverChecker
                 }
                 catch { }
 
-                long sizeKb = UninstallerUtil.GetDirectorySizeSafe(dirPath, 400) / 1024;
+                long sizeKb = 0;
                 apps.Add(new InstalledAppEntry
                 {
                     Name = dirName,
@@ -872,7 +997,7 @@ namespace DriverChecker
             catch { }
         }
 
-        private static void ScorePupAndAuthenticode(InstalledAppEntry app)
+        private static void ScorePupFastOnly(InstalledAppEntry app)
         {
             int score = 0;
             var reasons = new List<string>();
@@ -900,25 +1025,6 @@ namespace DriverChecker
             {
                 score += 20;
                 reasons.Add("Nằm ở thư mục ẩn AppData/Temp");
-            }
-
-            if (!string.IsNullOrEmpty(app.ExecutablePath) && File.Exists(app.ExecutablePath) && app.SourceType != "Store/AppX")
-            {
-                bool hasCert = false;
-                try
-                {
-                    using (var cert = X509Certificate.CreateFromSignedFile(app.ExecutablePath))
-                    {
-                        hasCert = (cert != null);
-                    }
-                }
-                catch { hasCert = false; }
-
-                if (!hasCert)
-                {
-                    score += 15;
-                    if (string.IsNullOrEmpty(app.Publisher)) reasons.Add("Không có chữ ký số & thiếu Hãng");
-                }
             }
 
             if (score > 100) score = 100;
