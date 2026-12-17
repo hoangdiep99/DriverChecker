@@ -1527,13 +1527,13 @@ namespace DriverChecker
             lvMissingDevices.BorderStyle = BorderStyle.None;
             lvMissingDevices.MultiSelect = false;
 
-            lvMissingDevices.Columns.Add("", 32, HorizontalAlignment.Center);
-            lvMissingDevices.Columns.Add("Trạng thái", 168);
-            lvMissingDevices.Columns.Add("Tên thiết bị (Device Name)", 225);
-            lvMissingDevices.Columns.Add("Phiên bản / Bản mới", 155);
-            lvMissingDevices.Columns.Add("Mã phần cứng chính (HWID)", 195);
-            lvMissingDevices.Columns.Add("Hãng", 95);
-            lvMissingDevices.Columns.Add("Gói Driver khuyến nghị", 230);
+            lvMissingDevices.Columns.Add("", 30, HorizontalAlignment.Center);
+            lvMissingDevices.Columns.Add("Trạng thái", 148);
+            lvMissingDevices.Columns.Add("Tên thiết bị (Device Name)", 195);
+            lvMissingDevices.Columns.Add("Phiên bản / Bản mới", 135);
+            lvMissingDevices.Columns.Add("Mã phần cứng chính (HWID)", 170);
+            lvMissingDevices.Columns.Add("Hãng", 82);
+            lvMissingDevices.Columns.Add("Gói Driver khuyến nghị", 175);
 
             lvMissingDevices.SelectedIndexChanged += delegate(object s, EventArgs e)
             {
@@ -4592,14 +4592,14 @@ namespace DriverChecker
                 UpdateBackupCountLabel();
             };
 
-            lvBackupDrivers.Columns.Add("", 32, HorizontalAlignment.Center);
-            lvBackupDrivers.Columns.Add("Trạng thái", 110);
-            lvBackupDrivers.Columns.Add("Loại phần cứng", 140);
-            lvBackupDrivers.Columns.Add("Tên thiết bị / Gói Driver", 230);
-            lvBackupDrivers.Columns.Add("Gói INF (Gốc)", 155);
-            lvBackupDrivers.Columns.Add("Nhà cung cấp", 125);
-            lvBackupDrivers.Columns.Add("Phiên bản / Ngày", 145);
-            lvBackupDrivers.Columns.Add("Dung lượng", 85, HorizontalAlignment.Right);
+            lvBackupDrivers.Columns.Add("", 30, HorizontalAlignment.Center);
+            lvBackupDrivers.Columns.Add("Trạng thái", 98);
+            lvBackupDrivers.Columns.Add("Loại phần cứng", 128);
+            lvBackupDrivers.Columns.Add("Tên thiết bị / Gói Driver", 200);
+            lvBackupDrivers.Columns.Add("Gói INF (Gốc)", 142);
+            lvBackupDrivers.Columns.Add("Nhà cung cấp", 115);
+            lvBackupDrivers.Columns.Add("Phiên bản / Ngày", 132);
+            lvBackupDrivers.Columns.Add("Dung lượng", 80, HorizontalAlignment.Right);
 
             // Khung khôi phục driver bên dưới (hỗ trợ cả Thư mục & File .ZIP)
             Panel btmRestore = new Panel();

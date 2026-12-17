@@ -265,13 +265,13 @@ namespace DriverChecker
 
             // Row 2: Filter Pills
             int px = 18;
-            btnUninstAll = CreateFilterPillBtn("Tất cả", px, 47, 95, "ALL"); px += 100;
-            btnUninstMainboard = CreateFilterPillBtn("App Mainboard", px, 47, 134, "MAINBOARD"); px += 139;
-            btnUninstPup = CreateFilterPillBtn("PUP/Crack", px, 47, 116, "PUP"); px += 121;
-            btnUninstWin32 = CreateFilterPillBtn("Win32", px, 47, 88, "WIN32"); px += 93;
-            btnUninstAppx = CreateFilterPillBtn("Store/AppX", px, 47, 106, "APPX"); px += 111;
-            btnUninstSteam = CreateFilterPillBtn("Steam/Scoop", px, 47, 108, "STEAM"); px += 113;
-            btnUninstPortable = CreateFilterPillBtn("Portable", px, 47, 92, "PORTABLE"); px += 97;
+            btnUninstAll = CreateFilterPillBtn("Tất cả", px, 47, 92, "ALL"); px += 96;
+            btnUninstMainboard = CreateFilterPillBtn("App Mainboard", px, 47, 134, "MAINBOARD"); px += 138;
+            btnUninstPup = CreateFilterPillBtn("PUP/Crack", px, 47, 108, "PUP"); px += 112;
+            btnUninstWin32 = CreateFilterPillBtn("Win32", px, 47, 88, "WIN32"); px += 92;
+            btnUninstAppx = CreateFilterPillBtn("Store/AppX", px, 47, 122, "APPX"); px += 126;
+            btnUninstSteam = CreateFilterPillBtn("Steam/Scoop", px, 47, 126, "STEAM"); px += 130;
+            btnUninstPortable = CreateFilterPillBtn("Portable", px, 47, 92, "PORTABLE"); px += 96;
             btnUninstGhost = CreateFilterPillBtn("Bóng ma", px, 47, 96, "GHOST");
 
             topTools.Controls.AddRange(new Control[]
@@ -288,12 +288,12 @@ namespace DriverChecker
             lvInstalledApps.CheckBoxes = true;
             lvInstalledApps.Font = new Font("Segoe UI", 9f);
             lvInstalledApps.Columns.Add("", 30);
-            lvInstalledApps.Columns.Add("Tên phần mềm", 220);
-            lvInstalledApps.Columns.Add("Nguồn", 105);
+            lvInstalledApps.Columns.Add("Tên phần mềm", 215);
+            lvInstalledApps.Columns.Add("Nguồn", 100);
             lvInstalledApps.Columns.Add("Rủi ro PUP/Crack", 130);
-            lvInstalledApps.Columns.Add("Phiên bản", 85);
-            lvInstalledApps.Columns.Add("Dung lượng", 80);
-            lvInstalledApps.Columns.Add("Vị trí cài đặt / Bản khuôn", 300);
+            lvInstalledApps.Columns.Add("Phiên bản", 82);
+            lvInstalledApps.Columns.Add("Dung lượng", 78);
+            lvInstalledApps.Columns.Add("Vị trí cài đặt / Bản khuôn", 285);
             lvInstalledApps.ColumnClick += OnInstalledAppsColumnClick;
 
             Panel btmBar = new Panel();
@@ -388,7 +388,9 @@ namespace DriverChecker
             b.Size = new Size(w, 27);
             b.FlatStyle = FlatStyle.Flat;
             b.FlatAppearance.BorderColor = CardBorder;
-            b.Font = new Font("Segoe UI", 8.3f, FontStyle.Bold);
+            b.Font = new Font("Segoe UI", 8.1f, FontStyle.Bold);
+            b.Padding = new Padding(0);
+            b.Margin = new Padding(0);
             b.Cursor = Cursors.Hand;
             b.UseMnemonic = false;
             b.Tag = "PILL_" + mode;
@@ -537,7 +539,9 @@ namespace DriverChecker
             b.Size = new Size(w, 28);
             b.FlatStyle = FlatStyle.Flat;
             b.FlatAppearance.BorderColor = CardBorder;
-            b.Font = new Font("Segoe UI", 8.3f, FontStyle.Bold);
+            b.Font = new Font("Segoe UI", 8.1f, FontStyle.Bold);
+            b.Padding = new Padding(0);
+            b.Margin = new Padding(0);
             b.UseMnemonic = false;
             b.Click += delegate(object s, EventArgs e)
             {

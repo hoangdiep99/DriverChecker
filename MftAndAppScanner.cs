@@ -458,7 +458,7 @@ namespace DriverChecker
     {
         private static readonly string[] PupCrackKeywords = new string[]
         {
-            "kmspico", "autopico", "kmsauto", "kms", "activator", "keygen", "crack", "patcher",
+            "kmspico", "autopico", "kmsauto", "kms-", "activator", "keygen", "crack", "patcher",
             "segurazo", "santivirus", "rav endpoint", "bytefence", "driver booster", "driverupdater",
             "pc accelerate", "web companion", "reimage", "slimcleaner", "ucbrowser", "hao123",
             "baidu", "2345", "tencent", "adware", "toolbar", "searchapp", "uncheky", "cheat engine",
@@ -623,16 +623,20 @@ namespace DriverChecker
                                     object sysComp = sk.GetValue("SystemComponent");
                                     if (sysComp != null && sysComp.ToString() == "1") continue;
 
-                                    string uninstallStr = (sk.GetValue("UninstallString") ?? "").ToString().Trim();
-                                    string quietUninstallStr = (sk.GetValue("QuietUninstallString") ?? "").ToString().Trim();
-                                    string installLoc = (sk.GetValue("InstallLocation") ?? "").ToString().Trim().Trim('"');
-                                    string displayIcon = (sk.GetValue("DisplayIcon") ?? "").ToString().Trim();
+                                    string uninstallStr = Environment.ExpandEnvironmentVariables((sk.GetValue("UninstallString") ?? "").ToString().Trim());
+                                    string quietUninstallStr = Environment.ExpandEnvironmentVariables((sk.GetValue("QuietUninstallString") ?? "").ToString().Trim());
+                                    string installLoc = Environment.ExpandEnvironmentVariables((sk.GetValue("InstallLocation") ?? "").ToString().Trim().Trim('"'));
+                                    string displayIcon = Environment.ExpandEnvironmentVariables((sk.GetValue("DisplayIcon") ?? "").ToString().Trim());
 
                                     string dedupe = displayName.ToLower() + "|" + (sk.GetValue("DisplayVersion") ?? "").ToString();
                                     if (!seenKeys.Add(dedupe)) continue;
 
-                                    string exePath = ExtractExePath(displayIcon);
-                                    if (string.IsNullOrEmpty(exePath)) exePath = ExtractExePath(uninstallStr);
+                                    string iconFile = ExtractAnyFilePath(displayIcon);
+                                    string uninstExe = ExtractExePath(uninstallStr);
+                                    string quietExe = ExtractExePath(quietUninstallStr);
+                                    string exePath = !string.IsNullOrEmpty(iconFile) && iconFile.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                                        ? iconFile
+                                        : (!string.IsNullOrEmpty(uninstExe) ? uninstExe : quietExe);
 
                                     if (string.IsNullOrEmpty(installLoc) && !string.IsNullOrEmpty(exePath))
                                     {
@@ -642,13 +646,27 @@ namespace DriverChecker
                                     bool isGhost = false;
                                     if (!r.Item4)
                                     {
-                                        bool hasUninstall = !string.IsNullOrEmpty(uninstallStr);
-                                        bool isMsi = uninstallStr.ToLower().Contains("msiexec");
+                                        bool isMsi = uninstallStr.ToLower().Contains("msiexec") || quietUninstallStr.ToLower().Contains("msiexec");
                                         bool locExists = !string.IsNullOrEmpty(installLoc) && Directory.Exists(installLoc);
-                                        bool exeExists = !string.IsNullOrEmpty(exePath) && File.Exists(exePath);
-                                        if (!locExists && !exeExists && (!isMsi || !string.IsNullOrEmpty(installLoc) || !string.IsNullOrEmpty(exePath)))
+                                        bool fileExists = (!string.IsNullOrEmpty(iconFile) && File.Exists(iconFile)) ||
+                                                          (!string.IsNullOrEmpty(uninstExe) && File.Exists(uninstExe)) ||
+                                                          (!string.IsNullOrEmpty(quietExe) && File.Exists(quietExe));
+
+                                        bool hasRootedLoc = !string.IsNullOrEmpty(installLoc) && Path.IsPathRooted(installLoc);
+                                        bool hasRootedExe = (!string.IsNullOrEmpty(uninstExe) && Path.IsPathRooted(uninstExe)) ||
+                                                            (!string.IsNullOrEmpty(quietExe) && Path.IsPathRooted(quietExe)) ||
+                                                            (!string.IsNullOrEmpty(iconFile) && Path.IsPathRooted(iconFile) && !iconFile.ToLower().Contains("\\windows\\installer\\"));
+
+                                        if (!locExists && !fileExists)
                                         {
-                                            if (hasUninstall || !string.IsNullOrEmpty(installLoc)) isGhost = true;
+                                            if (isMsi)
+                                            {
+                                                if (hasRootedLoc && !installLoc.ToLower().Contains("\\windows\\installer\\")) isGhost = true;
+                                            }
+                                            else if (hasRootedLoc || hasRootedExe)
+                                            {
+                                                isGhost = true;
+                                            }
                                         }
                                     }
 
@@ -1108,7 +1126,7 @@ namespace DriverChecker
 
             if (app.SourceType == "Registry Ghost")
             {
-                score += 30;
+                score += 10;
                 reasons.Add("Gói Bóng ma (mất file gốc)");
             }
 
@@ -1134,10 +1152,26 @@ namespace DriverChecker
             app.RiskReason = string.Join("; ", reasons.ToArray());
         }
 
+        private static string ExtractAnyFilePath(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return "";
+            string s = Environment.ExpandEnvironmentVariables(raw.Trim());
+            int comma = s.LastIndexOf(',');
+            if (comma > 0 && comma > s.Length - 6) s = s.Substring(0, comma).Trim();
+            s = s.Trim('"');
+            if (s.StartsWith("\""))
+            {
+                int q = s.IndexOf('"', 1);
+                if (q > 1) s = s.Substring(1, q - 1);
+            }
+            if (s.ToLower().Contains("msiexec")) return "";
+            return Path.IsPathRooted(s) ? s : "";
+        }
+
         private static string ExtractExePath(string raw)
         {
             if (string.IsNullOrEmpty(raw)) return "";
-            string s = raw.Trim();
+            string s = Environment.ExpandEnvironmentVariables(raw.Trim());
             if (s.StartsWith("\""))
             {
                 int q = s.IndexOf('"', 1);
@@ -1148,9 +1182,11 @@ namespace DriverChecker
                 int exeIdx = s.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
                 if (exeIdx > 0) s = s.Substring(0, exeIdx + 4);
             }
-            int comma = s.IndexOf(',');
-            if (comma > 0) s = s.Substring(0, comma).Trim();
-            return s.Trim('"');
+            int comma = s.LastIndexOf(',');
+            if (comma > 0 && comma > s.Length - 6) s = s.Substring(0, comma).Trim();
+            s = s.Trim('"');
+            if (s.ToLower().Contains("msiexec")) return "";
+            return Path.IsPathRooted(s) ? s : "";
         }
 
         private static string MatchVdfVal(string content, string key)
