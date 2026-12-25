@@ -1345,16 +1345,16 @@ namespace DriverChecker
             btnScanMissing = CreateButton("Quét & Kiểm tra", PrimaryColor, true);
             btnScanMissing.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             btnScanMissing.Size = new Size(128, 30);
-            btnScanMissing.Location = new Point(topBar.Width - 690, 49);
+            btnScanMissing.Location = new Point(topBar.Width - 704, 49);
             btnScanMissing.Click += async delegate(object s, EventArgs e)
             {
                 await ScanMissingDevicesAsync(false);
             };
 
-            btnAutoInstallAll = CreateButton("⚡ Cài / Nạp đã chọn", Color.FromArgb(220, 38, 38), true);
+            btnAutoInstallAll = CreateButton("⚡ Cập nhật tất cả", Color.FromArgb(220, 38, 38), true);
             btnAutoInstallAll.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            btnAutoInstallAll.Size = new Size(178, 30);
-            btnAutoInstallAll.Location = new Point(topBar.Width - 555, 49);
+            btnAutoInstallAll.Size = new Size(192, 30);
+            btnAutoInstallAll.Location = new Point(topBar.Width - 569, 49);
             btnAutoInstallAll.Click += async delegate(object s, EventArgs e)
             {
                 await AutoInstallAllMissingDriversAsync();
@@ -1399,8 +1399,8 @@ namespace DriverChecker
             {
                 btnOpenMbSupport.Location = new Point(topBar.Width - 205, 49);
                 btnInstallFromFolder.Location = new Point(topBar.Width - 370, 49);
-                btnAutoInstallAll.Location = new Point(topBar.Width - 555, 49);
-                btnScanMissing.Location = new Point(topBar.Width - 690, 49);
+                btnAutoInstallAll.Location = new Point(topBar.Width - 569, 49);
+                btnScanMissing.Location = new Point(topBar.Width - 704, 49);
             };
 
             // Hàng 2: 4 Filter Pills (Tất cả / Thiếu Driver / Có bản mới / Mã 22) + Nhóm + Lọc + Tra ID
@@ -2384,17 +2384,29 @@ namespace DriverChecker
 
         private async Task AutoInstallAllMissingDriversAsync()
         {
-            var targets = new List<MissingDeviceItem>();
+            var explicitlyUnchecked = new HashSet<MissingDeviceItem>();
+            var extraChecked = new List<MissingDeviceItem>();
             foreach (ListViewItem lvi in lvMissingDevices.Items)
             {
-                if (lvi.Checked)
-                {
-                    var d = lvi.Tag as MissingDeviceItem;
-                    if (d != null && (!string.IsNullOrEmpty(d.CleanHwId) || d.HasUpdate))
-                        targets.Add(d);
-                }
+                var d = lvi.Tag as MissingDeviceItem;
+                if (d == null) continue;
+                if (!lvi.Checked) explicitlyUnchecked.Add(d);
+                else if (!IsDeviceMissingOrProblem(d) && !d.HasUpdate && (!string.IsNullOrEmpty(d.CleanHwId) || d.HasUpdate))
+                    extraChecked.Add(d);
             }
 
+            var targets = new List<MissingDeviceItem>();
+            foreach (var d in missingDeviceList)
+            {
+                if ((IsDeviceMissingOrProblem(d) || d.HasUpdate) && !explicitlyUnchecked.Contains(d))
+                    targets.Add(d);
+            }
+            foreach (var d in extraChecked)
+            {
+                if (!targets.Contains(d)) targets.Add(d);
+            }
+
+            // Nếu người dùng vừa bỏ tích hết ở bảng hiện tại nhưng vẫn bấm "Cập nhật tất cả", lấy toàn bộ driver thiếu/có bản mới
             if (targets.Count == 0)
             {
                 foreach (var d in missingDeviceList)
@@ -2415,13 +2427,13 @@ namespace DriverChecker
             int cabCnt = targets.Count - wuCnt;
 
             DialogResult confirm = MessageBox.Show(
-                string.Format("Đã chọn {0} thiết bị cần xử lý ({1} cập nhật Windows Update, {2} thiếu driver cần nạp .CAB).\n\n" +
+                string.Format("Chuẩn bị tự động cài đặt tất cả {0} Driver ({1} bản cập nhật Windows Update, {2} driver thiếu cần nạp .CAB).\n\n" +
                               "Chương trình sẽ tự động:\n" +
                               "1. Tạo điểm khôi phục hệ thống (Restore Point) để đảm bảo an toàn.\n" +
                               "2. Tải driver chính thức từ Microsoft (hiển thị tốc độ tải & dung lượng thực).\n" +
                               "3. Nạp và kích hoạt 100% ngầm không mở trình duyệt.\n\n" +
-                              "Bạn có muốn bắt đầu cài đặt tất cả không?", targets.Count, wuCnt, cabCnt),
-                "Tự động Cài đặt & Cập nhật Driver",
+                              "Bạn có muốn cập nhật tất cả ngay không?", targets.Count, wuCnt, cabCnt),
+                "Cập nhật tất cả Driver",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question
             );
@@ -3404,13 +3416,21 @@ namespace DriverChecker
                 UpdateMissingFilterPillStyles();
                 RenderMissingDevices();
 
+                int actionableCnt = missCnt + updCnt;
+                if (btnAutoInstallAll != null)
+                {
+                    btnAutoInstallAll.Text = actionableCnt > 0
+                        ? string.Format("⚡ Cập nhật tất cả ({0})", actionableCnt)
+                        : "⚡ Cập nhật tất cả";
+                }
+
                 if (missCnt == 0 && updCnt == 0)
                 {
                     lblSelectedHwIdInfo.Text = string.Format("Hệ thống đã nhận đủ 100% Driver và đều ở bản mới nhất ({0} phần cứng).", totalCnt);
                 }
                 else
                 {
-                    lblSelectedHwIdInfo.Text = string.Format("Quét xong: {0} thiếu Driver, {1} có bản cập nhật mới, {2} bị tắt (Mã 22). Tích chọn rồi bấm \"⚡ Cài / Nạp đã chọn\".", missCnt, updCnt, disCnt);
+                    lblSelectedHwIdInfo.Text = string.Format("Quét xong: {0} thiếu Driver, {1} có bản cập nhật mới, {2} bị tắt (Mã 22). Bấm \"⚡ Cập nhật tất cả ({3})\" để cài hết 1-Click.", missCnt, updCnt, disCnt, actionableCnt);
                 }
 
                 if (btnScanMissing != null) btnScanMissing.Enabled = true;
@@ -3544,7 +3564,7 @@ namespace DriverChecker
             }
             else
             {
-                lblSelectedHwIdInfo.Text = string.Format("Đang hiển thị {0} thiết bị. Tích chọn các thiết bị cần cài / nạp rồi bấm \"⚡ Cài / Nạp đã chọn\".", filtered.Count);
+                lblSelectedHwIdInfo.Text = string.Format("Đang hiển thị {0} thiết bị. Bấm \"⚡ Cập nhật tất cả\" ở trên để tự động tải và cài toàn bộ Driver thiếu/cũ.", filtered.Count);
             }
             lvMissingDevices.EndUpdate();
         }
