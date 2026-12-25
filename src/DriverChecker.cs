@@ -6112,51 +6112,53 @@ namespace DriverChecker
             startY += 160;
 
             // --- THẺ 2: PHÂN TÍCH MÃ LỖI MỞ APP (EXIT CODE + EVENT VIEWER + CRASH/LOG) ---
-            Panel cardAppErrors = CreateCardPanel(24, startY, 920, 254);
+            Panel cardAppErrors = CreateCardPanel(24, startY, 920, 274);
             Label lblErrTitle = new Label();
-            lblErrTitle.Text = "Phân tích Mã lỗi Mở App & Hệ thống (Exit Code + Event Viewer + Log)";
-            lblErrTitle.Font = new Font("Segoe UI", 11.5f, FontStyle.Bold);
+            lblErrTitle.Text = "Lỗi Mở App & Hệ thống (Exit Code • Event Viewer • Log)";
+            lblErrTitle.Font = new Font("Segoe UI", 10.6f, FontStyle.Bold);
             lblErrTitle.ForeColor = TextPrimary;
             lblErrTitle.Location = new Point(16, 11);
-            lblErrTitle.AutoSize = true;
+            lblErrTitle.AutoSize = false;
+            lblErrTitle.Size = new Size(482, 24);
+            lblErrTitle.AutoEllipsis = true;
             lblErrTitle.UseMnemonic = false;
 
             Button btnRunCatchExit = CreateButton("▶ Chạy thử .EXE (Bắt Exit Code)", PrimaryColor, true);
-            btnRunCatchExit.Location = new Point(510, 8);
-            btnRunCatchExit.Size = new Size(216, 27);
+            btnRunCatchExit.Location = new Point(506, 8);
+            btnRunCatchExit.Size = new Size(218, 28);
             btnRunCatchExit.Font = new Font("Segoe UI", 8.4f, FontStyle.Bold);
             btnRunCatchExit.Click += async delegate(object s, EventArgs e) { await TestExeAndCaptureExitCodeAsync(); };
 
             btnQuickFixError = CreateButton("🔧 Fix nhanh gợi ý", Color.FromArgb(22, 163, 74), true);
-            btnQuickFixError.Location = new Point(734, 8);
-            btnQuickFixError.Size = new Size(170, 27);
+            btnQuickFixError.Location = new Point(732, 8);
+            btnQuickFixError.Size = new Size(172, 28);
             btnQuickFixError.Font = new Font("Segoe UI", 8.4f, FontStyle.Bold);
             btnQuickFixError.Enabled = false;
             btnQuickFixError.Click += async delegate(object s, EventArgs e) { await ExecuteSelectedDiagnosticQuickFixAsync(); };
 
             lvAppErrors = new ListView();
             lvAppErrors.Location = new Point(16, 42);
-            lvAppErrors.Size = new Size(888, 128);
+            lvAppErrors.Size = new Size(888, 130);
             lvAppErrors.View = View.Details;
             lvAppErrors.FullRowSelect = true;
             lvAppErrors.GridLines = true;
             lvAppErrors.Font = new Font("Segoe UI", 8.8f);
             lvAppErrors.BackColor = CardBg;
             lvAppErrors.BorderStyle = BorderStyle.FixedSingle;
-            lvAppErrors.Columns.Add("Thời gian", 112);
-            lvAppErrors.Columns.Add("Nguồn / Ứng dụng", 175);
-            lvAppErrors.Columns.Add("Mã lỗi", 125);
+            lvAppErrors.Columns.Add("Thời gian", 98);
+            lvAppErrors.Columns.Add("Nguồn / Ứng dụng", 188);
+            lvAppErrors.Columns.Add("Mã lỗi", 94);
             lvAppErrors.Columns.Add("Nguyên nhân / Module", 226);
-            lvAppErrors.Columns.Add("Cách khắc phục", 242);
+            lvAppErrors.Columns.Add("Cách khắc phục", 256);
             lvAppErrors.SelectedIndexChanged += delegate(object s, EventArgs e) { OnAppErrorSelected(); };
 
             txtSelectedErrorFix = new TextBox();
-            txtSelectedErrorFix.Location = new Point(16, 176);
-            txtSelectedErrorFix.Size = new Size(888, 66);
+            txtSelectedErrorFix.Location = new Point(16, 178);
+            txtSelectedErrorFix.Size = new Size(888, 84);
             txtSelectedErrorFix.Multiline = true;
             txtSelectedErrorFix.ReadOnly = true;
             txtSelectedErrorFix.ScrollBars = ScrollBars.Vertical;
-            txtSelectedErrorFix.Font = new Font("Segoe UI", 8.8f);
+            txtSelectedErrorFix.Font = new Font("Segoe UI", 8.9f);
             txtSelectedErrorFix.Text = "Bấm vào một dòng lỗi ở trên để xem chi tiết nguyên nhân & hướng dẫn cách Fix, hoặc bấm \"Chạy thử .EXE\" để bắt trực tiếp Exit Code khi mở app bị lỗi.";
 
             cardAppErrors.Controls.Add(lblErrTitle);
@@ -6165,7 +6167,7 @@ namespace DriverChecker
             cardAppErrors.Controls.Add(lvAppErrors);
             cardAppErrors.Controls.Add(txtSelectedErrorFix);
             page.Controls.Add(cardAppErrors);
-            startY += 264;
+            startY += 284;
 
             // --- THẺ 2: SỨC KHỎE Ổ ĐĨA SSD / HDD (S.M.A.R.T) ---
             Panel cardDisks = CreateCardPanel(24, startY, 920, 160);
@@ -6186,11 +6188,11 @@ namespace DriverChecker
             lvDiskHealth.Font = new Font("Segoe UI", 9f);
             lvDiskHealth.BackColor = CardBg;
             lvDiskHealth.BorderStyle = BorderStyle.FixedSingle;
-            lvDiskHealth.Columns.Add("Tên ổ đĩa (Model)", 320);
-            lvDiskHealth.Columns.Add("Chuẩn kết nối", 130);
-            lvDiskHealth.Columns.Add("Dung lượng", 110);
-            lvDiskHealth.Columns.Add("Trạng thái S.M.A.R.T", 160);
-            lvDiskHealth.Columns.Add("Đánh giá độ an toàn", 140);
+            lvDiskHealth.Columns.Add("Tên ổ đĩa (Model)", 310);
+            lvDiskHealth.Columns.Add("Chuẩn kết nối", 110);
+            lvDiskHealth.Columns.Add("Dung lượng", 100);
+            lvDiskHealth.Columns.Add("Trạng thái S.M.A.R.T", 165);
+            lvDiskHealth.Columns.Add("Đánh giá độ an toàn", 175);
 
             cardDisks.Controls.Add(lblDiskTitle);
             cardDisks.Controls.Add(lvDiskHealth);
@@ -6361,6 +6363,7 @@ namespace DriverChecker
                 lvAppErrors.Items.Add(lvi);
             }
             lvAppErrors.EndUpdate();
+            if (lvAppErrors.Items.Count > 0) lvAppErrors.Items[0].Selected = true;
         }
 
         private void OnAppErrorSelected()
