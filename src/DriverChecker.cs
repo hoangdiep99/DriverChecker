@@ -5993,6 +5993,7 @@ namespace DriverChecker
             appList.Clear();
             appList.Add(new WingetApp("Visual C++ All-in-One (2005 - 2022)", "abbodi1406.vcredist", "Bổ trợ Game & Đồ họa", "Trọn bộ thư viện Visual C++ 2005-2022 (x86 & x64), sửa triệt để lỗi thiếu file DLL", true, "https://github.com/abbodi1406/vcredist/releases/latest/download/VisualCppRedist_AIO_x86_x64.exe"));
             appList.Add(new WingetApp("DirectX End-User Runtimes", "Microsoft.DirectX", "Bổ trợ Game & Đồ họa", "Thư viện đồ họa DirectX 9, 10, 11 chính hãng Microsoft, khắc phục lỗi thiếu d3dx9/d3dx11 dll", true, "https://download.microsoft.com/download/1/7/1/1718CCC4-6315-4D8E-9543-8E28A4E18C4C/dxwebsetup.exe"));
+            appList.Add(new WingetApp("NVIDIA Control Panel", "9NF8H0H7WMLT", "Bổ trợ Game & Đồ họa", "Bảng điều khiển card đồ họa NVIDIA (cài qua Microsoft Store/Winget — hay thiếu sau khi cài lại Windows)", false));
             appList.Add(new WingetApp("UniKey", "UniKey.UniKey", "Gõ tiếng Việt", "Bộ gõ tiếng Việt chuẩn và nhẹ nhất cho Windows", true));
             appList.Add(new WingetApp("Google Chrome", "Google.Chrome", "Trình duyệt Web", "Trình duyệt web thông dụng, đồng bộ tài khoản Google", true));
             appList.Add(new WingetApp("7-Zip", "7zip.7zip", "Nén & Giải nén", "Phần mềm giải nén file siêu nhẹ, mở mọi định dạng", true));
@@ -7328,13 +7329,25 @@ namespace DriverChecker
                             }
                             else
                             {
-                                var psi = new ProcessStartInfo("winget",
-                                    string.Format("install --id {0} -e --silent --accept-package-agreements --accept-source-agreements", app.PackageId));
+                                bool isStoreId = app.PackageId.Length == 12 && app.PackageId.StartsWith("9", StringComparison.OrdinalIgnoreCase);
+                                string wgArgs = isStoreId
+                                    ? string.Format("install --id {0} --source msstore --silent --accept-package-agreements --accept-source-agreements", app.PackageId)
+                                    : string.Format("install --id {0} -e --silent --accept-package-agreements --accept-source-agreements", app.PackageId);
+
+                                var psi = new ProcessStartInfo("winget", wgArgs);
                                 psi.UseShellExecute = false;
                                 psi.CreateNoWindow = true;
                                 var p = Process.Start(psi);
                                 p.WaitForExit();
-                                return (p.ExitCode == 0);
+                                // 0 = OK, -1978335189 (0x8A15002B) = đã cài bản mới nhất sẵn trên máy
+                                if (p.ExitCode == 0 || p.ExitCode == -1978335189) return true;
+
+                                if (isStoreId)
+                                {
+                                    // Fallback mở thẳng trang tải trên Microsoft Store nếu Winget msstore bị khóa
+                                    try { Process.Start("ms-windows-store://pdp/?ProductId=" + app.PackageId); } catch { }
+                                }
+                                return false;
                             }
                         }
                         catch (Exception ex)
