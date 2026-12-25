@@ -185,6 +185,7 @@ namespace DriverChecker
         public string Description;
         public bool IsRecommended;
         public string DownloadUrl;
+        public bool IsInstalled;
 
         public WingetApp(string name, string id, string cat, string desc, bool rec)
         {
@@ -194,6 +195,7 @@ namespace DriverChecker
             Description = desc;
             IsRecommended = rec;
             DownloadUrl = "";
+            IsInstalled = false;
         }
 
         public WingetApp(string name, string id, string cat, string desc, bool rec, string downloadUrl)
@@ -204,6 +206,7 @@ namespace DriverChecker
             Description = desc;
             IsRecommended = rec;
             DownloadUrl = downloadUrl ?? "";
+            IsInstalled = false;
         }
     }
 
@@ -429,11 +432,13 @@ namespace DriverChecker
         private TextBox txtSearchInstallerApps;
         private readonly List<Panel> appCards = new List<Panel>();
         private readonly List<CheckBox> appCheckBoxes = new List<CheckBox>();
+        private readonly List<Label> appCatLabels = new List<Label>();
         private readonly List<Button> appQuickInstallButtons = new List<Button>();
         private Button btnInstallApps;
         private ProgressBar prgApps;
         private Label lblAppStatus;
         private bool isInstallingApps = false;
+        private bool appInstalledScannedOnce = false;
         private List<WingetApp> appList = new List<WingetApp>();
 
         // --- Trang 7: Chẩn đoán & Cứu hộ (Kỹ thuật viên) ---
@@ -923,6 +928,7 @@ namespace DriverChecker
             ApplyThemeRecursive(this);
             UpdateAppFilterPillStyles();
             SwitchUninstSubTab(0);
+            RefreshAppCardsVisuals();
             for (int i = 0; i < navButtons.Length; i++)
             {
                 navButtons[i].BackColor = (i == 0) ? SidebarActive : Color.Transparent;
@@ -1037,6 +1043,10 @@ namespace DriverChecker
             else if (index == 4 && oemDriverList.Count == 0)
             {
                 Task.Run(async delegate() { await LoadOemDriversAsync(); });
+            }
+            else if (index == 5 && !appInstalledScannedOnce)
+            {
+                Task.Run(async delegate() { await DetectInstalledAppsForInstallerCardsAsync(true); });
             }
             else if (index == 6)
             {
@@ -5644,6 +5654,7 @@ namespace DriverChecker
             page.Padding = new Padding(0);
             appCards.Clear();
             appCheckBoxes.Clear();
+            appCatLabels.Clear();
             appQuickInstallButtons.Clear();
 
             Panel topBar = new Panel();
@@ -5666,7 +5677,7 @@ namespace DriverChecker
             lblAppTitle.UseMnemonic = false;
 
             Label lblAppSub = new Label();
-            lblAppSub.Text = "Bấm vào thẻ bất kỳ hoặc ô vuông để bật/tắt chọn — có thể bấm \"Cài ngay\" từng phần mềm hoặc cài hàng loạt bên dưới.";
+            lblAppSub.Text = "Bấm vào thẻ để chọn/bỏ chọn. App đã cài sẵn có nền xanh & nhãn \"✓ Đã có\" (tự bỏ tích tránh cài đè).";
             lblAppSub.Font = new Font("Segoe UI", 8.6f);
             lblAppSub.ForeColor = TextSecondary;
             lblAppSub.Location = new Point(20, 38);
@@ -5687,24 +5698,24 @@ namespace DriverChecker
             txtSearchInstallerApps.TextChanged += delegate(object s, EventArgs e) { FilterInstallerAppCards(); };
 
             Button btnRec = new Button();
-            btnRec.Text = "Khuyên dùng (8)";
-            btnRec.Location = new Point(260, 65);
-            btnRec.Size = new Size(130, 29);
+            btnRec.Text = "Khuyên dùng (Chưa có)";
+            btnRec.Location = new Point(258, 65);
+            btnRec.Size = new Size(155, 29);
             btnRec.FlatStyle = FlatStyle.Flat;
             btnRec.FlatAppearance.BorderColor = PrimaryColor;
             btnRec.ForeColor = PrimaryColor;
-            btnRec.Font = new Font("Segoe UI", 8.5f, FontStyle.Bold);
+            btnRec.Font = new Font("Segoe UI", 8.4f, FontStyle.Bold);
             btnRec.Cursor = Cursors.Hand;
             btnRec.UseMnemonic = false;
             btnRec.Click += delegate(object s, EventArgs e)
             {
-                ApplyAppPresetSelection(delegate(WingetApp a) { return a.IsRecommended; });
+                ApplyAppPresetSelection(delegate(WingetApp a) { return a.IsRecommended && !a.IsInstalled; });
             };
 
             Button btnGamePack = new Button();
             btnGamePack.Text = "Game & Đồ họa";
-            btnGamePack.Location = new Point(396, 65);
-            btnGamePack.Size = new Size(122, 29);
+            btnGamePack.Location = new Point(419, 65);
+            btnGamePack.Size = new Size(118, 29);
             btnGamePack.FlatStyle = FlatStyle.Flat;
             btnGamePack.FlatAppearance.BorderColor = CardBorder;
             btnGamePack.Font = new Font("Segoe UI", 8.5f);
@@ -5714,14 +5725,14 @@ namespace DriverChecker
             {
                 ApplyAppPresetSelection(delegate(WingetApp a)
                 {
-                    return a.Category.Contains("Game") || a.Name == "Steam" || a.Name == "Discord";
+                    return (a.Category.Contains("Game") || a.Name == "Steam" || a.Name == "Discord") && !a.IsInstalled;
                 });
             };
 
             Button btnOfficePack = new Button();
             btnOfficePack.Text = "Văn phòng & Web";
-            btnOfficePack.Location = new Point(524, 65);
-            btnOfficePack.Size = new Size(132, 29);
+            btnOfficePack.Location = new Point(543, 65);
+            btnOfficePack.Size = new Size(126, 29);
             btnOfficePack.FlatStyle = FlatStyle.Flat;
             btnOfficePack.FlatAppearance.BorderColor = CardBorder;
             btnOfficePack.Font = new Font("Segoe UI", 8.5f);
@@ -5731,15 +5742,15 @@ namespace DriverChecker
             {
                 ApplyAppPresetSelection(delegate(WingetApp a)
                 {
-                    return a.Name == "UniKey" || a.Name == "Google Chrome" || a.Name == "7-Zip" ||
-                           a.Name == "Zalo" || a.Name == "Foxit PDF Reader" || a.Name == "WinRAR";
+                    return (a.Name == "UniKey" || a.Name == "Google Chrome" || a.Name == "7-Zip" ||
+                            a.Name == "Zalo" || a.Name == "Foxit PDF Reader" || a.Name == "WinRAR") && !a.IsInstalled;
                 });
             };
 
             Button btnSelectAllApps = new Button();
             btnSelectAllApps.Text = "Chọn hết";
-            btnSelectAllApps.Location = new Point(662, 65);
-            btnSelectAllApps.Size = new Size(88, 29);
+            btnSelectAllApps.Location = new Point(675, 65);
+            btnSelectAllApps.Size = new Size(78, 29);
             btnSelectAllApps.FlatStyle = FlatStyle.Flat;
             btnSelectAllApps.FlatAppearance.BorderColor = CardBorder;
             btnSelectAllApps.Font = new Font("Segoe UI", 8.5f);
@@ -5751,8 +5762,8 @@ namespace DriverChecker
 
             Button btnClearAllApps = new Button();
             btnClearAllApps.Text = "Bỏ chọn";
-            btnClearAllApps.Location = new Point(756, 65);
-            btnClearAllApps.Size = new Size(88, 29);
+            btnClearAllApps.Location = new Point(759, 65);
+            btnClearAllApps.Size = new Size(76, 29);
             btnClearAllApps.FlatStyle = FlatStyle.Flat;
             btnClearAllApps.FlatAppearance.BorderColor = CardBorder;
             btnClearAllApps.Font = new Font("Segoe UI", 8.5f);
@@ -5762,10 +5773,23 @@ namespace DriverChecker
                 ApplyAppPresetSelection(delegate(WingetApp a) { return false; });
             };
 
+            Button btnRecheckInstalled = new Button();
+            btnRecheckInstalled.Text = "Kiểm tra lại";
+            btnRecheckInstalled.Location = new Point(841, 65);
+            btnRecheckInstalled.Size = new Size(88, 29);
+            btnRecheckInstalled.FlatStyle = FlatStyle.Flat;
+            btnRecheckInstalled.FlatAppearance.BorderColor = CardBorder;
+            btnRecheckInstalled.Font = new Font("Segoe UI", 8.4f);
+            btnRecheckInstalled.Cursor = Cursors.Hand;
+            btnRecheckInstalled.Click += async delegate(object s, EventArgs e)
+            {
+                await DetectInstalledAppsForInstallerCardsAsync(false);
+            };
+
             topBar.Controls.AddRange(new Control[]
             {
                 lblAppTitle, lblAppSub, lblFindApp, txtSearchInstallerApps,
-                btnRec, btnGamePack, btnOfficePack, btnSelectAllApps, btnClearAllApps
+                btnRec, btnGamePack, btnOfficePack, btnSelectAllApps, btnClearAllApps, btnRecheckInstalled
             });
 
             flpApps = new FlowLayoutPanel();
@@ -5788,17 +5812,18 @@ namespace DriverChecker
                 CheckBox chk = new CheckBox();
                 chk.Text = capturedApp.Name;
                 chk.Location = new Point(10, 9);
-                chk.Size = new Size(206, 24);
-                chk.Font = new Font("Segoe UI", 9.3f, FontStyle.Bold);
+                chk.Size = new Size(204, 24);
+                chk.AutoEllipsis = true;
+                chk.Font = new Font("Segoe UI", 9.1f, FontStyle.Bold);
                 chk.Checked = capturedApp.IsRecommended;
                 chk.Cursor = Cursors.Hand;
                 chk.UseMnemonic = false;
                 chk.Tag = capturedApp;
 
                 Button btnOne = CreateButton("Cài ngay", Color.FromArgb(37, 99, 235), true);
-                btnOne.Location = new Point(220, 8);
-                btnOne.Size = new Size(66, 25);
-                btnOne.Font = new Font("Segoe UI", 8.1f, FontStyle.Bold);
+                btnOne.Location = new Point(218, 8);
+                btnOne.Size = new Size(68, 25);
+                btnOne.Font = new Font("Segoe UI", 8.0f, FontStyle.Bold);
                 btnOne.Click += async delegate(object s, EventArgs e)
                 {
                     await InstallAppsBatchAsync(new List<WingetApp> { capturedApp });
@@ -5827,7 +5852,9 @@ namespace DriverChecker
 
                 card.Paint += delegate(object s, PaintEventArgs e)
                 {
-                    Color borderCol = chk.Checked ? PrimaryColor : CardBorder;
+                    Color borderCol = chk.Checked
+                        ? PrimaryColor
+                        : (capturedApp.IsInstalled ? Color.FromArgb(34, 197, 94) : CardBorder);
                     int thick = chk.Checked ? 2 : 1;
                     using (var pen = new Pen(borderCol, thick))
                     {
@@ -5844,7 +5871,7 @@ namespace DriverChecker
                 lblDesc.Click += toggleCard;
                 chk.CheckedChanged += delegate(object s, EventArgs e)
                 {
-                    StyleSingleAppCard(card, chk);
+                    StyleSingleAppCard(card, chk, lblCat, btnOne);
                     UpdateAppInstallerSelectionCount();
                 };
 
@@ -5855,6 +5882,7 @@ namespace DriverChecker
 
                 appCards.Add(card);
                 appCheckBoxes.Add(chk);
+                appCatLabels.Add(lblCat);
                 appQuickInstallButtons.Add(btnOne);
                 flpApps.Controls.Add(card);
             }
@@ -5939,25 +5967,64 @@ namespace DriverChecker
             flpApps.ResumeLayout();
         }
 
-        private void StyleSingleAppCard(Panel card, CheckBox chk)
+        private void StyleSingleAppCard(Panel card, CheckBox chk, Label lblCat, Button btnOne)
         {
             if (card == null || chk == null) return;
-            Color bg = chk.Checked
-                ? (isDarkMode ? Color.FromArgb(23, 45, 78) : Color.FromArgb(239, 246, 255))
-                : CardBg;
+            var app = chk.Tag as WingetApp;
+            bool installed = (app != null && app.IsInstalled);
+
+            Color bg;
+            if (installed)
+            {
+                bg = chk.Checked
+                    ? (isDarkMode ? Color.FromArgb(20, 74, 54) : Color.FromArgb(187, 247, 208))
+                    : (isDarkMode ? Color.FromArgb(18, 54, 42) : Color.FromArgb(220, 252, 231));
+            }
+            else
+            {
+                bg = chk.Checked
+                    ? (isDarkMode ? Color.FromArgb(23, 45, 78) : Color.FromArgb(239, 246, 255))
+                    : CardBg;
+            }
+
             card.BackColor = bg;
             chk.BackColor = bg;
             chk.ForeColor = TextPrimary;
+            if (app != null)
+            {
+                chk.Text = installed ? (app.Name + " (Đã có)") : app.Name;
+            }
+
+            if (lblCat != null && app != null)
+            {
+                lblCat.Text = installed
+                    ? string.Format("✓ Đã có trên máy  •  {0}", app.Category)
+                    : string.Format("{0}  •  {1}", app.Category, app.PackageId);
+                lblCat.ForeColor = installed
+                    ? (isDarkMode ? Color.FromArgb(74, 222, 128) : Color.FromArgb(21, 128, 61))
+                    : (isDarkMode ? Color.FromArgb(96, 165, 250) : Color.FromArgb(37, 99, 235));
+            }
+
+            if (btnOne != null)
+            {
+                if (installed)
+                {
+                    btnOne.Text = "✓ Đã có";
+                    SetSolidButtonColor(btnOne, Color.FromArgb(21, 128, 61), Color.White);
+                }
+                else
+                {
+                    btnOne.Text = "Cài ngay";
+                    SetSolidButtonColor(btnOne, Color.FromArgb(37, 99, 235), Color.White);
+                }
+            }
+
             foreach (Control c in card.Controls)
             {
                 if (c is Label)
                 {
                     c.BackColor = bg;
-                    string tagStr = c.Tag as string;
-                    if (tagStr == "ACCENT_BLUE")
-                        c.ForeColor = isDarkMode ? Color.FromArgb(96, 165, 250) : Color.FromArgb(37, 99, 235);
-                    else
-                        c.ForeColor = TextSecondary;
+                    if (c != lblCat) c.ForeColor = TextSecondary;
                 }
             }
             card.Invalidate();
@@ -5967,8 +6034,166 @@ namespace DriverChecker
         {
             for (int i = 0; i < appCards.Count && i < appCheckBoxes.Count; i++)
             {
-                StyleSingleAppCard(appCards[i], appCheckBoxes[i]);
+                Label catLbl = (i < appCatLabels.Count) ? appCatLabels[i] : null;
+                Button btnOne = (i < appQuickInstallButtons.Count) ? appQuickInstallButtons[i] : null;
+                StyleSingleAppCard(appCards[i], appCheckBoxes[i], catLbl, btnOne);
             }
+        }
+
+        private async Task DetectInstalledAppsForInstallerCardsAsync(bool uncheckAlreadyInstalled)
+        {
+            appInstalledScannedOnce = true;
+            var installedMap = await Task.Run(new Func<Dictionary<string, bool>>(delegate()
+            {
+                var namesList = new List<string>();
+                try
+                {
+                    foreach (var hive in new[] { Microsoft.Win32.RegistryHive.LocalMachine, Microsoft.Win32.RegistryHive.CurrentUser })
+                    {
+                        foreach (var view in new[] { Microsoft.Win32.RegistryView.Registry64, Microsoft.Win32.RegistryView.Registry32 })
+                        {
+                            try
+                            {
+                                using (var bk = Microsoft.Win32.RegistryKey.OpenBaseKey(hive, view))
+                                using (var uk = bk.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"))
+                                {
+                                    if (uk == null) continue;
+                                    foreach (string sub in uk.GetSubKeyNames())
+                                    {
+                                        try
+                                        {
+                                            using (var sk = uk.OpenSubKey(sub))
+                                            {
+                                                if (sk == null) continue;
+                                                string dn = (sk.GetValue("DisplayName") ?? "").ToString().Trim();
+                                                if (!string.IsNullOrEmpty(dn)) namesList.Add(dn.ToLower());
+                                            }
+                                        }
+                                        catch { }
+                                    }
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+
+                    using (var appxKey = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages"))
+                    {
+                        if (appxKey != null)
+                        {
+                            foreach (string p in appxKey.GetSubKeyNames()) namesList.Add(p.ToLower());
+                        }
+                    }
+                }
+                catch { }
+
+                var result = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+                foreach (var app in appList)
+                {
+                    bool found = CheckSingleWingetAppInstalled(app, namesList);
+                    result[app.PackageId] = found;
+                }
+                return result;
+            }));
+
+            SafeInvoke(delegate()
+            {
+                for (int i = 0; i < appList.Count; i++)
+                {
+                    bool isInst = false;
+                    installedMap.TryGetValue(appList[i].PackageId, out isInst);
+                    appList[i].IsInstalled = isInst;
+                    if (uncheckAlreadyInstalled && isInst && i < appCheckBoxes.Count)
+                    {
+                        appCheckBoxes[i].Checked = false;
+                    }
+                }
+                RefreshAppCardsVisuals();
+                UpdateAppInstallerSelectionCount();
+            });
+        }
+
+        private static bool CheckSingleWingetAppInstalled(WingetApp app, List<string> regAndAppxNames)
+        {
+            string pid = (app.PackageId ?? "").ToLower();
+            string name = (app.Name ?? "").ToLower();
+            string sys32 = Environment.GetFolderPath(Environment.SpecialFolder.System);
+            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+
+            if (pid.Contains("directx"))
+            {
+                return File.Exists(Path.Combine(sys32, "d3dx9_43.dll")) && File.Exists(Path.Combine(sys32, "xinput1_3.dll"));
+            }
+            if (pid.Contains("vcredist"))
+            {
+                return regAndAppxNames.Any(n => n.Contains("visual c++ 2015-2022") || n.Contains("visual c++ 2015"));
+            }
+            if (pid == "9nf8h0h7wmlt")
+            {
+                return regAndAppxNames.Any(n => n.Contains("nvidiacorp.nvidiacontrolpanel") || n.Contains("nvidia control panel"));
+            }
+            if (pid.Contains("unikey"))
+            {
+                if (regAndAppxNames.Any(n => n.Contains("unikey"))) return true;
+                return File.Exists(Path.Combine(pf, "UniKey", "UniKeyNT.exe")) || File.Exists(Path.Combine(pf86, "UniKey", "UniKeyNT.exe"));
+            }
+            if (pid.Contains("chrome"))
+            {
+                return regAndAppxNames.Any(n => n.Contains("google chrome")) ||
+                       File.Exists(Path.Combine(pf, @"Google\Chrome\Application\chrome.exe")) ||
+                       File.Exists(Path.Combine(pf86, @"Google\Chrome\Application\chrome.exe"));
+            }
+            if (pid.Contains("7zip"))
+            {
+                return regAndAppxNames.Any(n => n.Contains("7-zip")) || File.Exists(Path.Combine(pf, @"7-Zip\7zFM.exe"));
+            }
+            if (pid.Contains("zalo"))
+            {
+                return regAndAppxNames.Any(n => n == "zalo" || n.StartsWith("zalo ")) ||
+                       File.Exists(Path.Combine(local, @"Programs\Zalo\Zalo.exe")) ||
+                       File.Exists(Path.Combine(local, @"ZaloPC\Zalo.exe"));
+            }
+            if (pid.Contains("ultraviewer"))
+            {
+                return regAndAppxNames.Any(n => n.Contains("ultraviewer")) ||
+                       File.Exists(Path.Combine(pf86, @"UltraViewer\UltraViewer_Desktop.exe"));
+            }
+            if (pid.Contains("mbam"))
+            {
+                return regAndAppxNames.Any(n => n.Contains("malwarebytes"));
+            }
+            if (pid.Contains("vlc"))
+            {
+                return regAndAppxNames.Any(n => n.Contains("vlc media player"));
+            }
+            if (pid.Contains("notepad++"))
+            {
+                return regAndAppxNames.Any(n => n.Contains("notepad++"));
+            }
+            if (pid.Contains("foxit"))
+            {
+                return regAndAppxNames.Any(n => n.Contains("foxit"));
+            }
+            if (pid.Contains("winrar"))
+            {
+                return regAndAppxNames.Any(n => n.Contains("winrar")) || File.Exists(Path.Combine(pf, @"WinRAR\WinRAR.exe"));
+            }
+            if (pid.Contains("discord"))
+            {
+                return regAndAppxNames.Any(n => n.Contains("discord")) || Directory.Exists(Path.Combine(local, "Discord"));
+            }
+            if (pid.Contains("steam"))
+            {
+                return regAndAppxNames.Any(n => n == "steam" || n.StartsWith("steam ")) || File.Exists(Path.Combine(pf86, @"Steam\steam.exe"));
+            }
+            if (pid.Contains("visualstudiocode"))
+            {
+                return regAndAppxNames.Any(n => n.Contains("visual studio code")) || File.Exists(Path.Combine(local, @"Programs\Microsoft VS Code\Code.exe"));
+            }
+
+            return regAndAppxNames.Any(n => n.Contains(name));
         }
 
         private void UpdateAppInstallerSelectionCount()
@@ -7369,6 +7594,7 @@ namespace DriverChecker
                 UpdateAppInstallerSelectionCount();
             }
 
+            await DetectInstalledAppsForInstallerCardsAsync(true);
             lblAppStatus.Text = string.Format("Hoàn tất cài đặt ứng dụng: {0} thành công, {1} thất bại.", success, failed);
             MessageBox.Show(string.Format("Cài đặt ứng dụng hoàn tất!\nThành công: {0}\nThất bại: {1}", success, failed),
                 "Thông báo kết quả", MessageBoxButtons.OK, MessageBoxIcon.Information);
