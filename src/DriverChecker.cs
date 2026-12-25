@@ -438,6 +438,10 @@ namespace DriverChecker
 
         // --- Trang 7: Chẩn đoán & Cứu hộ (Kỹ thuật viên) ---
         private ListView lvBsodEvents;
+        private ListView lvAppErrors;
+        private TextBox txtSelectedErrorFix;
+        private Button btnQuickFixError;
+        private List<AppErrorDiagnosticItem> appErrorDiagList = new List<AppErrorDiagnosticItem>();
         private ListView lvDiskHealth;
         private Label lblBatteryDetails;
         private ProgressBar prgBatteryHealth;
@@ -6107,6 +6111,62 @@ namespace DriverChecker
             page.Controls.Add(cardBsod);
             startY += 160;
 
+            // --- THẺ 2: PHÂN TÍCH MÃ LỖI MỞ APP (EXIT CODE + EVENT VIEWER + CRASH/LOG) ---
+            Panel cardAppErrors = CreateCardPanel(24, startY, 920, 254);
+            Label lblErrTitle = new Label();
+            lblErrTitle.Text = "Phân tích Mã lỗi Mở App & Hệ thống (Exit Code + Event Viewer + Log)";
+            lblErrTitle.Font = new Font("Segoe UI", 11.5f, FontStyle.Bold);
+            lblErrTitle.ForeColor = TextPrimary;
+            lblErrTitle.Location = new Point(16, 11);
+            lblErrTitle.AutoSize = true;
+            lblErrTitle.UseMnemonic = false;
+
+            Button btnRunCatchExit = CreateButton("▶ Chạy thử .EXE (Bắt Exit Code)", PrimaryColor, true);
+            btnRunCatchExit.Location = new Point(510, 8);
+            btnRunCatchExit.Size = new Size(216, 27);
+            btnRunCatchExit.Font = new Font("Segoe UI", 8.4f, FontStyle.Bold);
+            btnRunCatchExit.Click += async delegate(object s, EventArgs e) { await TestExeAndCaptureExitCodeAsync(); };
+
+            btnQuickFixError = CreateButton("🔧 Fix nhanh gợi ý", Color.FromArgb(22, 163, 74), true);
+            btnQuickFixError.Location = new Point(734, 8);
+            btnQuickFixError.Size = new Size(170, 27);
+            btnQuickFixError.Font = new Font("Segoe UI", 8.4f, FontStyle.Bold);
+            btnQuickFixError.Enabled = false;
+            btnQuickFixError.Click += async delegate(object s, EventArgs e) { await ExecuteSelectedDiagnosticQuickFixAsync(); };
+
+            lvAppErrors = new ListView();
+            lvAppErrors.Location = new Point(16, 42);
+            lvAppErrors.Size = new Size(888, 128);
+            lvAppErrors.View = View.Details;
+            lvAppErrors.FullRowSelect = true;
+            lvAppErrors.GridLines = true;
+            lvAppErrors.Font = new Font("Segoe UI", 8.8f);
+            lvAppErrors.BackColor = CardBg;
+            lvAppErrors.BorderStyle = BorderStyle.FixedSingle;
+            lvAppErrors.Columns.Add("Thời gian", 112);
+            lvAppErrors.Columns.Add("Nguồn / Ứng dụng", 175);
+            lvAppErrors.Columns.Add("Mã lỗi", 125);
+            lvAppErrors.Columns.Add("Nguyên nhân / Module", 226);
+            lvAppErrors.Columns.Add("Cách khắc phục", 242);
+            lvAppErrors.SelectedIndexChanged += delegate(object s, EventArgs e) { OnAppErrorSelected(); };
+
+            txtSelectedErrorFix = new TextBox();
+            txtSelectedErrorFix.Location = new Point(16, 176);
+            txtSelectedErrorFix.Size = new Size(888, 66);
+            txtSelectedErrorFix.Multiline = true;
+            txtSelectedErrorFix.ReadOnly = true;
+            txtSelectedErrorFix.ScrollBars = ScrollBars.Vertical;
+            txtSelectedErrorFix.Font = new Font("Segoe UI", 8.8f);
+            txtSelectedErrorFix.Text = "Bấm vào một dòng lỗi ở trên để xem chi tiết nguyên nhân & hướng dẫn cách Fix, hoặc bấm \"Chạy thử .EXE\" để bắt trực tiếp Exit Code khi mở app bị lỗi.";
+
+            cardAppErrors.Controls.Add(lblErrTitle);
+            cardAppErrors.Controls.Add(btnRunCatchExit);
+            cardAppErrors.Controls.Add(btnQuickFixError);
+            cardAppErrors.Controls.Add(lvAppErrors);
+            cardAppErrors.Controls.Add(txtSelectedErrorFix);
+            page.Controls.Add(cardAppErrors);
+            startY += 264;
+
             // --- THẺ 2: SỨC KHỎE Ổ ĐĨA SSD / HDD (S.M.A.R.T) ---
             Panel cardDisks = CreateCardPanel(24, startY, 920, 160);
             Label lblDiskTitle = new Label();
@@ -6242,6 +6302,7 @@ namespace DriverChecker
 
             await Task.WhenAll(
                 ScanBsodDumpsAsync(),
+                ScanAppErrorsAndLogsAsync(),
                 ScanDiskHealthAsync(),
                 ScanBatteryHealthAsync()
             );
@@ -6251,6 +6312,187 @@ namespace DriverChecker
                 RefreshAuditTrail();
                 if (btnRefreshDiag != null) btnRefreshDiag.Enabled = true;
             });
+        }
+
+        private async Task ScanAppErrorsAndLogsAsync()
+        {
+            var found = await Task.Run(new Func<List<AppErrorDiagnosticItem>>(delegate()
+            {
+                return ErrorDiagnosticAnalyzer.ScanAllErrorSources();
+            }));
+
+            SafeInvoke(delegate()
+            {
+                appErrorDiagList = found;
+                RenderAppErrorsList();
+            });
+        }
+
+        private void RenderAppErrorsList()
+        {
+            if (lvAppErrors == null) return;
+            lvAppErrors.BeginUpdate();
+            lvAppErrors.Items.Clear();
+
+            if (appErrorDiagList.Count == 0)
+            {
+                var lvi = new ListViewItem("Gần đây");
+                lvi.SubItems.Add("Event Viewer / WER / Log");
+                lvi.SubItems.Add("Không có lỗi");
+                lvi.SubItems.Add("Không ghi nhận ứng dụng bị crash hoặc lỗi hệ thống gần đây");
+                lvi.SubItems.Add("Hệ thống hoạt động bình thường");
+                lvi.ForeColor = Color.FromArgb(22, 163, 74);
+                lvAppErrors.Items.Add(lvi);
+                lvAppErrors.EndUpdate();
+                return;
+            }
+
+            foreach (var it in appErrorDiagList)
+            {
+                var lvi = new ListViewItem(it.TimeText);
+                lvi.SubItems.Add("[" + it.SourceKind + "] " + it.AppOrSource);
+                lvi.SubItems.Add(it.ErrorCodeDisplay);
+                lvi.SubItems.Add(it.CauseOrModule);
+                lvi.SubItems.Add(it.FixSteps.Replace("\n", " | "));
+                lvi.Tag = it;
+                lvi.ForeColor = (it.ErrorCodeDisplay.StartsWith("0 ("))
+                    ? Color.FromArgb(22, 163, 74)
+                    : (isDarkMode ? Color.FromArgb(248, 113, 113) : Color.FromArgb(220, 38, 38));
+                lvAppErrors.Items.Add(lvi);
+            }
+            lvAppErrors.EndUpdate();
+        }
+
+        private void OnAppErrorSelected()
+        {
+            if (lvAppErrors == null || lvAppErrors.SelectedItems.Count == 0)
+            {
+                if (btnQuickFixError != null) btnQuickFixError.Enabled = false;
+                return;
+            }
+            var it = lvAppErrors.SelectedItems[0].Tag as AppErrorDiagnosticItem;
+            if (it == null)
+            {
+                if (btnQuickFixError != null) btnQuickFixError.Enabled = false;
+                return;
+            }
+
+            txtSelectedErrorFix.Text = string.Format(
+                "[{0}] {1} | Mã lỗi: {2}\r\nNguyên nhân: {3}\r\nCách khắc phục:\r\n{4}",
+                it.SourceKind, it.AppOrSource, it.ErrorCodeDisplay, it.CauseOrModule, it.FixSteps.Replace("\n", "\r\n"));
+            if (btnQuickFixError != null) btnQuickFixError.Enabled = (it.QuickFixAction != "NONE");
+        }
+
+        private async Task TestExeAndCaptureExitCodeAsync()
+        {
+            using (var ofd = new OpenFileDialog())
+            {
+                ofd.Filter = "Ứng dụng / Bộ cài (*.exe)|*.exe";
+                ofd.Title = "Chọn file .EXE bị lỗi khi mở để bắt Exit Code và gợi ý cách Fix";
+                if (ofd.ShowDialog() != DialogResult.OK) return;
+
+                string exePath = ofd.FileName;
+                txtSelectedErrorFix.Text = "Đang chạy kiểm tra: " + exePath + " (chờ tối đa 15 giây để bắt Exit Code nếu app văng/đóng)...";
+
+                AppErrorDiagnosticItem result = await Task.Run(new Func<AppErrorDiagnosticItem>(delegate()
+                {
+                    try
+                    {
+                        var psi = new ProcessStartInfo(exePath);
+                        psi.UseShellExecute = false;
+                        psi.WorkingDirectory = Path.GetDirectoryName(exePath);
+                        using (var p = Process.Start(psi))
+                        {
+                            if (p == null) return null;
+                            if (!p.WaitForExit(15000))
+                            {
+                                return new AppErrorDiagnosticItem
+                                {
+                                    SortTime = DateTime.Now,
+                                    TimeText = DateTime.Now.ToString("dd/MM HH:mm:ss"),
+                                    SourceKind = "Exit Code",
+                                    AppOrSource = Path.GetFileName(exePath),
+                                    ErrorCodeDisplay = "Đang chạy ổn (>15s)",
+                                    CauseOrModule = "Ứng dụng mở được bình thường và không tự thoát trong 15 giây đầu.",
+                                    FixSteps = "Nếu app vẫn lỗi về sau, hãy bấm Quét chẩn đoán lại để đọc Event Viewer / CrashDump.",
+                                    QuickFixAction = "NONE"
+                                };
+                            }
+                            return ErrorDiagnosticAnalyzer.AnalyzeExitCodeFromExe(exePath, p.ExitCode);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        string meaning, fix, act;
+                        ErrorDiagnosticAnalyzer.ResolveErrorAndFix("LaunchError", ex.Message, 0, Path.GetFileName(exePath), out meaning, out fix, out act);
+                        return new AppErrorDiagnosticItem
+                        {
+                            SortTime = DateTime.Now,
+                            TimeText = DateTime.Now.ToString("dd/MM HH:mm:ss"),
+                            SourceKind = "Exit Code",
+                            AppOrSource = Path.GetFileName(exePath),
+                            ErrorCodeDisplay = "Không khởi chạy được",
+                            CauseOrModule = ex.Message,
+                            FixSteps = fix,
+                            QuickFixAction = act
+                        };
+                    }
+                }));
+
+                if (result != null)
+                {
+                    appErrorDiagList.Insert(0, result);
+                    RenderAppErrorsList();
+                    if (lvAppErrors.Items.Count > 0) lvAppErrors.Items[0].Selected = true;
+                    AuditLogs.Add(new AuditLogItem("Kiểm tra Exit Code", result.AppOrSource, result.ErrorCodeDisplay,
+                        result.ErrorCodeDisplay.StartsWith("0 (") ? "Thành công" : "Phát hiện lỗi", result.CauseOrModule));
+                }
+            }
+        }
+
+        private async Task ExecuteSelectedDiagnosticQuickFixAsync()
+        {
+            if (lvAppErrors == null || lvAppErrors.SelectedItems.Count == 0) return;
+            var it = lvAppErrors.SelectedItems[0].Tag as AppErrorDiagnosticItem;
+            if (it == null) return;
+
+            if (it.QuickFixAction == "VCREDIST_DX")
+            {
+                SwitchPage(5);
+                ApplyAppPresetSelection(delegate(WingetApp a)
+                {
+                    return a.PackageId.IndexOf("vcredist", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                           a.PackageId.IndexOf("directx", StringComparison.OrdinalIgnoreCase) >= 0;
+                });
+                MessageBox.Show("Đã chọn sẵn Visual C++ All-in-One & DirectX! Bạn chỉ cần bấm nút xanh \"Cài đặt ứng dụng ngay\" ở dưới.",
+                    "Gợi ý Fix nhanh", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            else if (it.QuickFixAction == "SFC_DISM")
+            {
+                if (MessageBox.Show("Chạy trình sửa lỗi tệp hệ thống Windows (sfc /scannow & DISM RestoreHealth)?",
+                    "Sửa lỗi hệ thống", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                {
+                    Process.Start("cmd.exe", "/k echo Dang chay SFC & DISM sua loi file he thong... && sfc /scannow && DISM /Online /Cleanup-Image /RestoreHealth");
+                }
+            }
+            else if (it.QuickFixAction == "NETFX")
+            {
+                if (MessageBox.Show("Bật/cài đặt .NET Framework 3.5 & sửa .NET hệ thống bằng DISM?",
+                    "Sửa lỗi .NET Runtime", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                {
+                    Process.Start("cmd.exe", "/k DISM /Online /Enable-Feature /FeatureName:NetFx3 /All");
+                }
+            }
+            else if (it.QuickFixAction == "UNINSTALL_CLEAN")
+            {
+                SwitchPage(2);
+                MessageBox.Show("Đã chuyển sang tab Gỡ app & Diệt rác để bạn gỡ sạch ứng dụng bị lỗi và dọn tàn dư.", "Gợi ý Fix nhanh");
+            }
+            else if (it.QuickFixAction == "DRIVER_UPDATE")
+            {
+                SwitchPage(1);
+                await ScanMissingDevicesAsync(false);
+            }
         }
 
         private async Task ScanBsodDumpsAsync()
@@ -6618,6 +6860,28 @@ namespace DriverChecker
                 sb.AppendLine("<tr><td>Kho lưu trữ Driver Store (OEM)</td><td>" + oemDriverList.Count + " gói</td><td>" + FormatSizeBytes(oemDriverList.Sum(x => x.SizeBytes)) + "</td></tr>");
                 sb.AppendLine("</tbody></table>");
                 sb.AppendLine("</div>");
+
+                sb.AppendLine("<div class=\"card\" style=\"margin-bottom: 24px;\">");
+                sb.AppendLine("<h3>3B. Lỗi Mở App &amp; Sự cố Hệ thống (Event Viewer / Exit Code / Log)</h3>");
+                sb.AppendLine("<table><thead><tr><th>Thời gian</th><th>Nguồn / Ứng dụng</th><th>Mã lỗi</th><th>Nguyên nhân &amp; Cách khắc phục</th></tr></thead><tbody>");
+                if (appErrorDiagList.Count > 0)
+                {
+                    foreach (var er in appErrorDiagList.Take(20))
+                    {
+                        sb.AppendLine(string.Format("<tr><td>{0}</td><td>[{1}] {2}</td><td class=\"warn\">{3}</td><td>{4}<br><i>Fix: {5}</i></td></tr>",
+                            System.Net.WebUtility.HtmlEncode(er.TimeText),
+                            System.Net.WebUtility.HtmlEncode(er.SourceKind),
+                            System.Net.WebUtility.HtmlEncode(er.AppOrSource),
+                            System.Net.WebUtility.HtmlEncode(er.ErrorCodeDisplay),
+                            System.Net.WebUtility.HtmlEncode(er.CauseOrModule),
+                            System.Net.WebUtility.HtmlEncode(er.FixSteps)));
+                    }
+                }
+                else
+                {
+                    sb.AppendLine("<tr><td colspan=\"4\" class=\"ok\">Không ghi nhận lỗi mở ứng dụng / Event Viewer nghiêm trọng gần đây.</td></tr>");
+                }
+                sb.AppendLine("</tbody></table></div>");
 
                 sb.AppendLine("<div class=\"card\">");
                 sb.AppendLine("<h3>4. Nhật ký Thao tác Kỹ thuật viên (Audit Trail)</h3>");
