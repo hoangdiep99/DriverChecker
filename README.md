@@ -1,15 +1,15 @@
-# 🔍 Driver Checker & PC Manager v5.0 Pro
+# 🔍 Driver Checker & PC Manager v5.1 Pro
 
 <p align="center">
   <img src="docs/assets/logo.png" width="160" alt="Driver Checker Logo"/>
   <br>
-  <b>Bộ công cụ Cập nhật & Nạp Driver hợp nhất, Gỡ phần mềm & Diệt rác tận gốc ($MFT, Crapware Buster, Giám sát ETW/Snapshot, Kho cách ly & Lá chắn 4 lớp), Quản lý Driver Store (.ZIP), Driver Máy in LAN & Chẩn đoán PC cho Kỹ thuật viên</b>
+  <b>Bộ công cụ Cập nhật & Nạp Driver 1-Click, Gỡ app & Diệt rác tận gốc ($MFT, Crapware Buster, Giám sát ETW/Snapshot, Kho cách ly & Lá chắn 4 lớp), Dọn rác ổ C, Quản lý Startup, Chẩn đoán Lỗi Mở App / BSOD / SMART & Cài App thiết yếu</b>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-blue?logo=windows" alt="Windows"/>
   <img src="https://img.shields.io/badge/.NET%20Framework-4.8%20(Built--in)-green" alt=".NET"/>
-  <img src="https://img.shields.io/badge/Size-563%20KB%20(Single%20EXE)-orange" alt="Size"/>
+  <img src="https://img.shields.io/badge/Size-680%20KB%20(Single%20EXE)-orange" alt="Size"/>
   <img src="https://img.shields.io/badge/License-MIT-lightgrey" alt="License"/>
 </p>
 
@@ -17,13 +17,13 @@
 
 ## 🌟 Giới thiệu
 
-**Driver Checker & PC Manager v5.0 Pro** là phần mềm tiện ích gọn nhẹ (~563 KB), chuyên dụng cho kỹ thuật viên và người dùng cá nhân:
+**Driver Checker & PC Manager v5.1 Pro** là phần mềm tiện ích gọn nhẹ (~680 KB), chuyên dụng cho kỹ thuật viên và người dùng cá nhân:
 - ❌ **Không cần cài phần mềm bên thứ 3** dễ dính adware/màn hình xanh (BSOD).
-- 🔒 **100% Driver chính chủ Microsoft (WHQL)** & Bộ lọc Catalog x64 thông minh (loại bỏ nhầm lẫn ARM64/Server).
-- 🛡️ **An toàn tuyệt đối:** Tự động tạo Restore Point trước khi nạp driver.
-- ⚡ **Chẩn đoán & Cứu hộ:** Phân tích Dump màn hình xanh (BSOD), kiểm tra SMART ổ cứng, đo độ chai pin laptop và Sửa lỗi mạng 1-Click.
-- 📄 **Biên bản bàn giao kỹ thuật:** Xuất báo cáo HTML chuyên nghiệp gửi khách hàng.
-- 🚀 **Chạy ngay không cần cài đặt**, không phụ thuộc runtime bên ngoài (Windows 10/11 có sẵn .NET Framework 4.8).
+- 🔒 **100% Driver chính chủ Microsoft (WHQL)**, hỗ trợ **Cập nhật tất cả**, **Ẩn / Hiện lại bản cập nhật**, & Bộ lọc Catalog x64 thông minh.
+- 🛡️ **An toàn tuyệt đối:** Tự động tạo Restore Point, kiểm tra trạng thái **BitLocker** trước khi chỉnh phần vùng/OS và tự cập nhật 1-Click ngay trong app.
+- 🧹 **Dọn rác ổ C, Quản lý Startup & Tối ưu Win:** Dọn Temp / Windows Update Cache / WER / Prefetch / Thùng rác / DISM WinSxS, quản lý Startup (`HKCU`/`HKLM`/Folder/Task) và bật nhanh Ultimate Performance / Photo Viewer cổ điển.
+- ⚡ **Chẩn đoán & Bắt lỗi App:** Đọc **Exit Code + Event Viewer + Log + Cách Fix**, phân tích Dump màn hình xanh (BSOD), kiểm tra SMART ổ cứng, đo độ chai pin laptop và Sửa lỗi mạng 1-Click.
+- 📦 **Cài App 1-Click thông minh:** Tự nhận diện phần mềm đã cài sẵn trên máy (thẻ xanh & nhãn `✓ Đã có`), hỗ trợ thêm `.NET Desktop Runtime 8`, `NVIDIA/Intel Control Panel`, `EVKey`, `Everything`, `ShareX`...
 
 ---
 

@@ -281,7 +281,7 @@ namespace DriverChecker
     // ======== Cửa sổ chính của chương trình ========
     public partial class MainForm : Form
     {
-        public const string AppVersion = "5.0";
+        public const string AppVersion = "5.1";
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
@@ -362,6 +362,7 @@ namespace DriverChecker
         private Button btnInstallFromFolder;
         private Button btnEnableDevice22;
         private Button btnRemoveDevice;
+        private Button btnHideDriverUpdate;
         private Button btnScanMissing;
         private Button btnPillAllHw;
         private Button btnPillMissingHw;
@@ -456,6 +457,17 @@ namespace DriverChecker
         private Button btnExportTechReport;
         private Button btnOpenMinidumpFolder;
         private Button btnBatteryGenReport;
+        private Panel[] subDiagPanels = new Panel[3];
+        private Button[] subDiagBtns = new Button[3];
+        private int currentDiagSubTab = 0;
+        private ListView lvJunkTargets;
+        private Label lblJunkTotal;
+        private List<JunkCleanTarget> junkTargetList = new List<JunkCleanTarget>();
+        private Label lblBitLockerStatus;
+        private CheckBox chkTweakFastBoot;
+        private CheckBox chkTweakHideExt;
+        private ListView lvStartupItems;
+        private List<StartupEntryItem> startupItemList = new List<StartupEntryItem>();
 
         // Nhật ký thao tác toàn cục (Audit Trail)
         public static List<AuditLogItem> AuditLogs = new List<AuditLogItem>();
@@ -496,6 +508,12 @@ namespace DriverChecker
             Application.SetCompatibleTextRenderingDefault(false);
 
             string exePath = System.Reflection.Assembly.GetExecutingAssembly().Location;
+            try
+            {
+                string bakPath = exePath + ".bak";
+                if (File.Exists(bakPath)) File.Delete(bakPath);
+            }
+            catch { }
             Logger.Init(exePath);
 
             if (args != null && args.Length > 0)
@@ -660,6 +678,7 @@ namespace DriverChecker
             UpdateStoreFilterPillStyles();
             UpdateAppFilterPillStyles();
             SwitchUninstSubTab(currentUninstSubTab);
+            SwitchDiagSubTab(currentDiagSubTab);
             RefreshAppCardsVisuals();
             if (installedAppsList.Count > 0) RenderInstalledAppsList();
             if (currentRemnantsList.Count > 0) RenderRemnantsList();
@@ -928,6 +947,7 @@ namespace DriverChecker
             ApplyThemeRecursive(this);
             UpdateAppFilterPillStyles();
             SwitchUninstSubTab(0);
+            SwitchDiagSubTab(0);
             RefreshAppCardsVisuals();
             for (int i = 0; i < navButtons.Length; i++)
             {
@@ -954,7 +974,10 @@ namespace DriverChecker
             btnCheckAppUpdate.Text = "Đang kiểm tra...";
             try
             {
-                string latestTag = await Task.Run(new Func<string>(delegate()
+                string latestTag = "";
+                string exeDownloadUrl = "";
+
+                await Task.Run(new Action(delegate()
                 {
                     try
                     {
@@ -964,11 +987,12 @@ namespace DriverChecker
                             wc.Headers.Add("User-Agent", "DriverChecker-Updater");
                             string json = wc.DownloadString("https://api.github.com/repos/hoangdiep99/DriverChecker/releases/latest");
                             var m = System.Text.RegularExpressions.Regex.Match(json, @"""tag_name""\s*:\s*""([^""]+)""");
-                            if (m.Success) return m.Groups[1].Value.Trim();
+                            if (m.Success) latestTag = m.Groups[1].Value.Trim();
+                            var mUrl = System.Text.RegularExpressions.Regex.Match(json, @"""browser_download_url""\s*:\s*""([^""]*DriverChecker\.exe)""", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                            if (mUrl.Success) exeDownloadUrl = mUrl.Groups[1].Value.Trim();
                         }
                     }
                     catch { }
-                    return "";
                 }));
 
                 if (string.IsNullOrEmpty(latestTag))
@@ -991,8 +1015,18 @@ namespace DriverChecker
 
                     if (hasUpdate)
                     {
-                        if (MessageBox.Show(string.Format("Đã có phiên bản mới {0} trên GitHub (Bản hiện tại: v{1}).\nBạn có muốn mở trang tải bản mới nhất không?", latestTag, AppVersion),
-                            "Cập nhật ứng dụng", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                        DialogResult dr = MessageBox.Show(
+                            string.Format("Đã có phiên bản mới {0} trên GitHub (Bản hiện tại: v{1}).\n\n" +
+                                          "- Chọn 'Yes': TẢI VÀ CẬP NHẬT TỰ ĐỘNG NGAY trong app (1-Click).\n" +
+                                          "- Chọn 'No': Mở trang tải trên trình duyệt GitHub.\n" +
+                                          "- Chọn 'Cancel': Đóng thông báo.", latestTag, AppVersion),
+                            "Cập nhật ứng dụng", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Information);
+
+                        if (dr == DialogResult.Yes && !string.IsNullOrEmpty(exeDownloadUrl))
+                        {
+                            await PerformInAppSelfUpdateAsync(exeDownloadUrl, latestTag);
+                        }
+                        else if (dr == DialogResult.No || (dr == DialogResult.Yes && string.IsNullOrEmpty(exeDownloadUrl)))
                         {
                             Process.Start("https://github.com/hoangdiep99/DriverChecker/releases/latest");
                         }
@@ -1005,8 +1039,57 @@ namespace DriverChecker
             }
             finally
             {
-                btnCheckAppUpdate.Enabled = true;
-                btnCheckAppUpdate.Text = "Kiểm tra bản mới (GitHub)";
+                if (btnCheckAppUpdate != null)
+                {
+                    btnCheckAppUpdate.Enabled = true;
+                    btnCheckAppUpdate.Text = "Kiểm tra bản mới (GitHub)";
+                }
+            }
+        }
+
+        private async Task PerformInAppSelfUpdateAsync(string downloadUrl, string newTag)
+        {
+            string curExe = System.Reflection.Assembly.GetExecutingAssembly().Location;
+            string newExe = curExe + ".new";
+            string bakExe = curExe + ".bak";
+            try
+            {
+                await Task.Run(new Action(delegate()
+                {
+                    ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | SecurityProtocolType.Tls;
+                    using (var wc = new WebClient())
+                    {
+                        wc.Headers.Add("User-Agent", "DriverChecker-Updater");
+                        wc.DownloadProgressChanged += delegate(object s, DownloadProgressChangedEventArgs ev)
+                        {
+                            SafeInvoke(delegate()
+                            {
+                                btnCheckAppUpdate.Text = string.Format("Đang tải {0}... {1}%", newTag, ev.ProgressPercentage);
+                            });
+                        };
+                        wc.DownloadFileTaskAsync(new Uri(downloadUrl), newExe).GetAwaiter().GetResult();
+                    }
+                }));
+
+                if (!File.Exists(newExe) || new FileInfo(newExe).Length < 50000)
+                {
+                    MessageBox.Show("Tải bản cập nhật thất bại hoặc file tải về không đầy đủ.", "Lỗi cập nhật");
+                    return;
+                }
+
+                try { if (File.Exists(bakExe)) File.Delete(bakExe); } catch { }
+                File.Move(curExe, bakExe);
+                File.Move(newExe, curExe);
+
+                MessageBox.Show("Đã cập nhật xong " + newTag + "! Ứng dụng sẽ khởi động lại ngay.", "Cập nhật thành công", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Process.Start(curExe);
+                Application.Exit();
+            }
+            catch (Exception ex)
+            {
+                try { if (!File.Exists(curExe) && File.Exists(bakExe)) File.Move(bakExe, curExe); } catch { }
+                MessageBox.Show("Không thể tự ghi đè file đang chạy: " + ex.Message + "\nĐang mở trang GitHub để tải thủ công.", "Thông báo");
+                try { Process.Start("https://github.com/hoangdiep99/DriverChecker/releases/latest"); } catch { }
             }
         }
 
@@ -1547,12 +1630,12 @@ namespace DriverChecker
             lvMissingDevices.MultiSelect = false;
 
             lvMissingDevices.Columns.Add("", 30, HorizontalAlignment.Center);
-            lvMissingDevices.Columns.Add("Trạng thái", 148);
-            lvMissingDevices.Columns.Add("Tên thiết bị (Device Name)", 195);
-            lvMissingDevices.Columns.Add("Phiên bản / Bản mới", 135);
-            lvMissingDevices.Columns.Add("Mã phần cứng chính (HWID)", 170);
-            lvMissingDevices.Columns.Add("Hãng", 82);
-            lvMissingDevices.Columns.Add("Gói Driver khuyến nghị", 175);
+            lvMissingDevices.Columns.Add("Trạng thái", 140);
+            lvMissingDevices.Columns.Add("Tên thiết bị (Device Name)", 190);
+            lvMissingDevices.Columns.Add("Phiên bản / Bản mới", 130);
+            lvMissingDevices.Columns.Add("Mã phần cứng chính (HWID)", 162);
+            lvMissingDevices.Columns.Add("Hãng", 78);
+            lvMissingDevices.Columns.Add("Gói Driver khuyến nghị", 168);
 
             lvMissingDevices.SelectedIndexChanged += delegate(object s, EventArgs e)
             {
@@ -1609,7 +1692,7 @@ namespace DriverChecker
 
             btnDirectInstallCab = CreateButton("⚡ Cài / Nạp dòng này", Color.FromArgb(220, 38, 38), true);
             btnDirectInstallCab.Location = new Point(0, 4);
-            btnDirectInstallCab.Size = new Size(150, 35);
+            btnDirectInstallCab.Size = new Size(142, 35);
             btnDirectInstallCab.Enabled = false;
             btnDirectInstallCab.Click += async delegate(object s, EventArgs e)
             {
@@ -1617,8 +1700,8 @@ namespace DriverChecker
             };
 
             btnEnableDevice22 = CreateButton("Bật (Mã 22)", Color.FromArgb(217, 119, 6), true);
-            btnEnableDevice22.Location = new Point(155, 4);
-            btnEnableDevice22.Size = new Size(96, 35);
+            btnEnableDevice22.Location = new Point(146, 4);
+            btnEnableDevice22.Size = new Size(86, 35);
             btnEnableDevice22.Enabled = false;
             btnEnableDevice22.Click += async delegate(object s, EventArgs e)
             {
@@ -1626,17 +1709,25 @@ namespace DriverChecker
             };
 
             btnRemoveDevice = CreateButton("Gỡ thiết bị", Color.FromArgb(185, 28, 28), true);
-            btnRemoveDevice.Location = new Point(256, 4);
-            btnRemoveDevice.Size = new Size(96, 35);
+            btnRemoveDevice.Location = new Point(236, 4);
+            btnRemoveDevice.Size = new Size(86, 35);
             btnRemoveDevice.Enabled = false;
             btnRemoveDevice.Click += async delegate(object s, EventArgs e)
             {
                 await RemoveSelectedHardwareDevicesAsync();
             };
 
-            btnChipsetDriver = CreateButton("⚡ Cài Chipset Hãng", Color.FromArgb(22, 163, 74), true);
-            btnChipsetDriver.Location = new Point(357, 4);
-            btnChipsetDriver.Size = new Size(134, 35);
+            btnHideDriverUpdate = CreateButton("Ẩn bản này", Color.FromArgb(71, 85, 105), true);
+            btnHideDriverUpdate.Location = new Point(326, 4);
+            btnHideDriverUpdate.Size = new Size(86, 35);
+            btnHideDriverUpdate.Click += async delegate(object s, EventArgs e)
+            {
+                await HideOrRestoreSelectedDriverUpdateAsync();
+            };
+
+            btnChipsetDriver = CreateButton("⚡ Chipset Hãng", Color.FromArgb(22, 163, 74), true);
+            btnChipsetDriver.Location = new Point(416, 4);
+            btnChipsetDriver.Size = new Size(122, 35);
             btnChipsetDriver.Click += async delegate(object s, EventArgs e)
             {
                 await AutoInstallChipsetDriversAsync();
@@ -1644,11 +1735,11 @@ namespace DriverChecker
 
             btnOpenDeviceManager = new Button();
             btnOpenDeviceManager.Text = "Device Mgr";
-            btnOpenDeviceManager.Location = new Point(496, 4);
-            btnOpenDeviceManager.Size = new Size(86, 35);
+            btnOpenDeviceManager.Location = new Point(542, 4);
+            btnOpenDeviceManager.Size = new Size(80, 35);
             btnOpenDeviceManager.FlatStyle = FlatStyle.Flat;
             btnOpenDeviceManager.FlatAppearance.BorderColor = CardBorder;
-            btnOpenDeviceManager.Font = new Font("Segoe UI", 8.6f);
+            btnOpenDeviceManager.Font = new Font("Segoe UI", 8.5f);
             btnOpenDeviceManager.Cursor = Cursors.Hand;
             btnOpenDeviceManager.Click += delegate(object s, EventArgs e)
             {
@@ -1656,8 +1747,8 @@ namespace DriverChecker
             };
 
             btnOpenMsCatalog = CreateButton("Web Catalog", PrimaryColor, false);
-            btnOpenMsCatalog.Location = new Point(587, 4);
-            btnOpenMsCatalog.Size = new Size(92, 35);
+            btnOpenMsCatalog.Location = new Point(626, 4);
+            btnOpenMsCatalog.Size = new Size(86, 35);
             btnOpenMsCatalog.Enabled = false;
             btnOpenMsCatalog.Click += delegate(object s, EventArgs e)
             {
@@ -1669,11 +1760,11 @@ namespace DriverChecker
 
             btnOpenGoogleSearch = new Button();
             btnOpenGoogleSearch.Text = "Tìm Google";
-            btnOpenGoogleSearch.Location = new Point(684, 4);
-            btnOpenGoogleSearch.Size = new Size(86, 35);
+            btnOpenGoogleSearch.Location = new Point(716, 4);
+            btnOpenGoogleSearch.Size = new Size(78, 35);
             btnOpenGoogleSearch.FlatStyle = FlatStyle.Flat;
             btnOpenGoogleSearch.FlatAppearance.BorderColor = CardBorder;
-            btnOpenGoogleSearch.Font = new Font("Segoe UI", 8.6f);
+            btnOpenGoogleSearch.Font = new Font("Segoe UI", 8.5f);
             btnOpenGoogleSearch.Cursor = Cursors.Hand;
             btnOpenGoogleSearch.Enabled = false;
             btnOpenGoogleSearch.Click += delegate(object s, EventArgs e)
@@ -1686,11 +1777,11 @@ namespace DriverChecker
 
             btnCopyHwId = new Button();
             btnCopyHwId.Text = "Copy HWID";
-            btnCopyHwId.Location = new Point(775, 4);
-            btnCopyHwId.Size = new Size(82, 35);
+            btnCopyHwId.Location = new Point(798, 4);
+            btnCopyHwId.Size = new Size(74, 35);
             btnCopyHwId.FlatStyle = FlatStyle.Flat;
             btnCopyHwId.FlatAppearance.BorderColor = CardBorder;
-            btnCopyHwId.Font = new Font("Segoe UI", 8.6f);
+            btnCopyHwId.Font = new Font("Segoe UI", 8.4f);
             btnCopyHwId.Cursor = Cursors.Hand;
             btnCopyHwId.Enabled = false;
             btnCopyHwId.Click += delegate(object s, EventArgs e)
@@ -1709,17 +1800,18 @@ namespace DriverChecker
 
             btnExportReport = new Button();
             btnExportReport.Text = "Xuất báo cáo";
-            btnExportReport.Location = new Point(862, 4);
-            btnExportReport.Size = new Size(92, 35);
+            btnExportReport.Location = new Point(876, 4);
+            btnExportReport.Size = new Size(86, 35);
             btnExportReport.FlatStyle = FlatStyle.Flat;
             btnExportReport.FlatAppearance.BorderColor = CardBorder;
-            btnExportReport.Font = new Font("Segoe UI", 8.6f);
+            btnExportReport.Font = new Font("Segoe UI", 8.5f);
             btnExportReport.Cursor = Cursors.Hand;
             btnExportReport.Click += ExportReport;
 
             rowActionBtns.Controls.Add(btnDirectInstallCab);
             rowActionBtns.Controls.Add(btnEnableDevice22);
             rowActionBtns.Controls.Add(btnRemoveDevice);
+            rowActionBtns.Controls.Add(btnHideDriverUpdate);
             rowActionBtns.Controls.Add(btnChipsetDriver);
             rowActionBtns.Controls.Add(btnOpenDeviceManager);
             rowActionBtns.Controls.Add(btnOpenMsCatalog);
@@ -2023,6 +2115,80 @@ namespace DriverChecker
                 "Kết quả Gỡ thiết bị", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
             await ScanMissingDevicesAsync(false);
+        }
+
+        private static string GetHiddenDriverUpdatesFilePath()
+        {
+            return Path.Combine(UninstallerUtil.DataRoot, "hidden_updates.dat");
+        }
+
+        private static HashSet<string> LoadHiddenDriverUpdateTitles()
+        {
+            HashSet<string> set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                string path = GetHiddenDriverUpdatesFilePath();
+                if (!File.Exists(path)) return set;
+                string[] lines = File.ReadAllLines(path, Encoding.UTF8);
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string line = (lines[i] ?? "").Trim();
+                    if (line.Length > 0) set.Add(line);
+                }
+            }
+            catch { }
+            return set;
+        }
+
+        private async Task HideOrRestoreSelectedDriverUpdateAsync()
+        {
+            string hiddenPath = GetHiddenDriverUpdatesFilePath();
+            if (currentSelectedMissing != null && currentSelectedMissing.HasUpdate)
+            {
+                string title = (currentSelectedMissing.UpdateTitle ?? "").Trim();
+                if (string.IsNullOrEmpty(title)) return;
+
+                if (MessageBox.Show(
+                    string.Format("Ẩn bản cập nhật driver này khỏi danh sách?\n\n{0}\n\n(Hệ thống sẽ lưu lại và bỏ qua ở những lần quét sau.)", title),
+                    "Xác nhận ẩn bản cập nhật", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                {
+                    return;
+                }
+
+                try { if (currentSelectedMissing.AvailableUpdate != null) currentSelectedMissing.AvailableUpdate.IsHidden = true; }
+                catch { }
+
+                try
+                {
+                    Directory.CreateDirectory(UninstallerUtil.DataRoot);
+                    HashSet<string> set = LoadHiddenDriverUpdateTitles();
+                    set.Add(title);
+                    List<string> all = new List<string>(set);
+                    File.WriteAllLines(hiddenPath, all.ToArray(), Encoding.UTF8);
+                    Logger.Log("[DriverUpdate] Đã ẩn bản cập nhật: " + title);
+                }
+                catch { }
+
+                await ScanMissingDevicesAsync(false);
+                return;
+            }
+
+            HashSet<string> existing = LoadHiddenDriverUpdateTitles();
+            if (existing.Count > 0)
+            {
+                if (MessageBox.Show(
+                    string.Format("Hiện đang có {0} bản cập nhật driver bị ẩn.\nBạn có muốn khôi phục (hiện lại) tất cả không?", existing.Count),
+                    "Khôi phục bản cập nhật đã ẩn", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
+                {
+                    try { if (File.Exists(hiddenPath)) File.Delete(hiddenPath); }
+                    catch { }
+                    Logger.Log("[DriverUpdate] Đã khôi phục các bản cập nhật driver bị ẩn.");
+                    await ScanMissingDevicesAsync(false);
+                }
+                return;
+            }
+
+            MessageBox.Show("Hãy chọn một dòng 'Có bản mới' (từ Windows Update) để ẩn bản cập nhật đó.", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
 
         private static string FormatTransferSpeed(double bytesPerSec)
@@ -2866,6 +3032,7 @@ namespace DriverChecker
             if (btnDirectInstallCab != null) btnDirectInstallCab.Enabled = true;
             if (btnEnableDevice22 != null) btnEnableDevice22.Enabled = (item.ErrorCode == 22);
             if (btnRemoveDevice != null) btnRemoveDevice.Enabled = !string.IsNullOrEmpty(item.DeviceID);
+            if (btnHideDriverUpdate != null) btnHideDriverUpdate.Text = item.HasUpdate ? "Ẩn bản này" : "Hiện bản ẩn";
             if (btnOpenMsCatalog != null) btnOpenMsCatalog.Enabled = !string.IsNullOrEmpty(item.CatalogUrl);
             if (btnOpenGoogleSearch != null) btnOpenGoogleSearch.Enabled = !string.IsNullOrEmpty(item.GoogleUrl);
             if (btnCopyHwId != null) btnCopyHwId.Enabled = !string.IsNullOrEmpty(item.CleanHwId);
@@ -3344,11 +3511,13 @@ namespace DriverChecker
 
                     if (searchResult != null && searchResult.Updates != null)
                     {
+                        var hiddenSet = LoadHiddenDriverUpdateTitles();
                         foreach (dynamic upd in searchResult.Updates)
                         {
                             try
                             {
                                 string title = (string)upd.Title ?? "Driver Update";
+                                if (hiddenSet.Contains(title)) continue;
                                 long sizeBytes = 0;
                                 try
                                 {
@@ -5992,7 +6161,7 @@ namespace DriverChecker
             chk.ForeColor = TextPrimary;
             if (app != null)
             {
-                chk.Text = installed ? (app.Name + " (Đã có)") : app.Name;
+                chk.Text = app.Name;
             }
 
             if (lblCat != null && app != null)
@@ -6188,6 +6357,30 @@ namespace DriverChecker
             {
                 return regAndAppxNames.Any(n => n == "steam" || n.StartsWith("steam ")) || File.Exists(Path.Combine(pf86, @"Steam\steam.exe"));
             }
+            if (pid.Contains("dotnet.desktopruntime"))
+            {
+                return regAndAppxNames.Any(n => n.Contains("windows desktop runtime") && n.Contains("8."));
+            }
+            if (pid == "9plfnlnt3g5g")
+            {
+                return regAndAppxNames.Any(n => n.Contains("intelgraphicsexperience") || n.Contains("intel graphics command center"));
+            }
+            if (pid.Contains("evkey"))
+            {
+                return regAndAppxNames.Any(n => n.Contains("evkey")) ||
+                       File.Exists(Path.Combine(pf, @"EVKey\EVKey64.exe")) ||
+                       File.Exists(Path.Combine(local, @"Programs\EVKey\EVKey64.exe"));
+            }
+            if (pid.Contains("everything"))
+            {
+                return regAndAppxNames.Any(n => n.Contains("everything")) ||
+                       File.Exists(Path.Combine(pf, @"Everything\Everything.exe"));
+            }
+            if (pid.Contains("sharex"))
+            {
+                return regAndAppxNames.Any(n => n.Contains("sharex")) ||
+                       File.Exists(Path.Combine(pf, @"ShareX\ShareX.exe"));
+            }
             if (pid.Contains("visualstudiocode"))
             {
                 return regAndAppxNames.Any(n => n.Contains("visual studio code")) || File.Exists(Path.Combine(local, @"Programs\Microsoft VS Code\Code.exe"));
@@ -6218,10 +6411,15 @@ namespace DriverChecker
             appList.Clear();
             appList.Add(new WingetApp("Visual C++ All-in-One (2005 - 2022)", "abbodi1406.vcredist", "Bổ trợ Game & Đồ họa", "Trọn bộ thư viện Visual C++ 2005-2022 (x86 & x64), sửa triệt để lỗi thiếu file DLL", true, "https://github.com/abbodi1406/vcredist/releases/latest/download/VisualCppRedist_AIO_x86_x64.exe"));
             appList.Add(new WingetApp("DirectX End-User Runtimes", "Microsoft.DirectX", "Bổ trợ Game & Đồ họa", "Thư viện đồ họa DirectX 9, 10, 11 chính hãng Microsoft, khắc phục lỗi thiếu d3dx9/d3dx11 dll", true, "https://download.microsoft.com/download/1/7/1/1718CCC4-6315-4D8E-9543-8E28A4E18C4C/dxwebsetup.exe"));
-            appList.Add(new WingetApp("NVIDIA Control Panel", "9NF8H0H7WMLT", "Bổ trợ Game & Đồ họa", "Bảng điều khiển card đồ họa NVIDIA (cài qua Microsoft Store/Winget — hay thiếu sau khi cài lại Windows)", false));
+            appList.Add(new WingetApp(".NET Desktop Runtime 8", "Microsoft.DotNet.DesktopRuntime.8", "Bổ trợ Game & Đồ họa", "Thư viện chạy phần mềm C#/.NET 8 hiện đại trên Windows", true));
+            appList.Add(new WingetApp("NVIDIA Control Panel", "9NF8H0H7WMLT", "Bổ trợ Game & Đồ họa", "Bảng điều khiển card NVIDIA (Microsoft Store — hay thiếu sau khi cài lại Windows)", false));
+            appList.Add(new WingetApp("Intel Graphics Command", "9PLFNLNT3G5G", "Bổ trợ Game & Đồ họa", "Bảng điều khiển đồ họa Intel HD/UHD/Iris/Arc (Microsoft Store)", false));
             appList.Add(new WingetApp("UniKey", "UniKey.UniKey", "Gõ tiếng Việt", "Bộ gõ tiếng Việt chuẩn và nhẹ nhất cho Windows", true));
+            appList.Add(new WingetApp("EVKey", "lamquangminh.EVKey", "Gõ tiếng Việt", "Bộ gõ tiếng Việt hiện đại thay thế UniKey, sửa lỗi gõ Chrome/Excel", false));
             appList.Add(new WingetApp("Google Chrome", "Google.Chrome", "Trình duyệt Web", "Trình duyệt web thông dụng, đồng bộ tài khoản Google", true));
             appList.Add(new WingetApp("7-Zip", "7zip.7zip", "Nén & Giải nén", "Phần mềm giải nén file siêu nhẹ, mở mọi định dạng", true));
+            appList.Add(new WingetApp("Everything (Tìm file siêu tốc)", "voidtools.Everything", "Tiện ích hệ thống", "Tìm kiếm mọi file/thư mục theo tên trong tích tắc (gần như tức thời)", false));
+            appList.Add(new WingetApp("ShareX", "ShareX.ShareX", "Chụp màn hình & Ảnh", "Chụp màn hình, quay GIF, đo màu & ghép ảnh cực tiện cho kỹ thuật viên", false));
             appList.Add(new WingetApp("Zalo", "VNG.Zalo", "Nhắn tin & Làm việc", "Ứng dụng nhắn tin và gửi file tài liệu số 1 Việt Nam", true));
             appList.Add(new WingetApp("UltraViewer", "UltraViewer.UltraViewer", "Điều khiển từ xa", "Hỗ trợ kết nối máy tính và trợ giúp từ xa dễ dàng", true));
             appList.Add(new WingetApp("Malwarebytes Anti-Malware", "mbamupdates.com", "Bảo mật & Diệt virus", "Bảo vệ PC khỏi virus, mã độc & ransomware (Bản trực tiếp MBSetup 5.0)", true, "https://data-cdn.mbamupdates.com/web/mb5-setup-consumer/MBSetup.exe"));
@@ -6235,32 +6433,81 @@ namespace DriverChecker
         }
 
         // ================================================================
-        //  TRANG 7: CHẨN ĐOÁN PHẦN CỨNG & BỘ CÔNG CỤ CỨU HỘ KỸ THUẬT VIÊN
+        //  TRANG 7: CHẨN ĐOÁN, DỌN RÁC Ổ C, STARTUP & TỐI ƯU HỆ THỐNG
         // ================================================================
         private void BuildDiagnosticPage(Panel page)
         {
-            page.AutoScroll = true;
-            page.Padding = new Padding(24, 20, 24, 20);
+            Panel topHeader = new Panel();
+            topHeader.Dock = DockStyle.Top;
+            topHeader.Height = 98;
+            topHeader.BackColor = BgColor;
+            topHeader.Tag = "PAGE_BG";
 
-            // 1. Tiêu đề trang & Các nút công cụ nhanh
             Label lblTitle = new Label();
-            lblTitle.Text = "Chẩn đoán Phần cứng & Bộ công cụ Cứu hộ (Kỹ thuật viên)";
+            lblTitle.Text = "Chẩn đoán, Dọn rác ổ C & Tối ưu Hệ thống";
             lblTitle.Font = new Font("Segoe UI", 15f, FontStyle.Bold);
             lblTitle.ForeColor = TextPrimary;
-            lblTitle.Location = new Point(24, 12);
+            lblTitle.Location = new Point(24, 10);
             lblTitle.AutoSize = true;
             lblTitle.UseMnemonic = false;
 
             Label lblSub = new Label();
-            lblSub.Text = "Phân tích Dump màn hình xanh (BSOD), kiểm tra SMART ổ cứng, đo độ chai pin và sửa mạng 1-Click.";
+            lblSub.Text = "Chẩn đoán BSOD/App/SMART/Pin • Dọn rác ổ C & DISM • Quản lý Khởi động (Startup) • Tối ưu nhanh sau cài Win.";
             lblSub.Font = new Font("Segoe UI", 9f);
             lblSub.ForeColor = TextSecondary;
-            lblSub.Location = new Point(25, 42);
+            lblSub.Location = new Point(25, 38);
             lblSub.AutoSize = true;
             lblSub.UseMnemonic = false;
 
+            string[] diagSubTitles = new string[]
+            {
+                "1. Chẩn đoán & Bắt lỗi App",
+                "2. Dọn rác ổ C & Tối ưu Win",
+                "3. Quản lý Khởi động (Startup)"
+            };
+            int sx = 24;
+            for (int i = 0; i < 3; i++)
+            {
+                int idx = i;
+                Button b = new Button();
+                b.Text = diagSubTitles[i];
+                b.Location = new Point(sx, 62);
+                b.Size = new Size(i == 2 ? 235 : 225, 30);
+                b.FlatStyle = FlatStyle.Flat;
+                b.FlatAppearance.BorderColor = CardBorder;
+                b.Font = new Font("Segoe UI", 8.8f, i == 0 ? FontStyle.Bold : FontStyle.Regular);
+                b.Cursor = Cursors.Hand;
+                b.UseMnemonic = false;
+                b.Click += delegate(object s, EventArgs e) { SwitchDiagSubTab(idx); };
+                subDiagBtns[i] = b;
+                topHeader.Controls.Add(b);
+                sx += b.Width + 8;
+            }
+
+            topHeader.Controls.Add(lblTitle);
+            topHeader.Controls.Add(lblSub);
+
+            Panel bodyWrap = new Panel();
+            bodyWrap.Dock = DockStyle.Fill;
+            bodyWrap.BackColor = BgColor;
+            bodyWrap.Tag = "PAGE_BG";
+
+            for (int i = 0; i < 3; i++)
+            {
+                subDiagPanels[i] = new Panel();
+                subDiagPanels[i].Dock = DockStyle.Fill;
+                subDiagPanels[i].Visible = (i == 0);
+                subDiagPanels[i].BackColor = BgColor;
+                subDiagPanels[i].Tag = "PAGE_BG";
+                bodyWrap.Controls.Add(subDiagPanels[i]);
+            }
+
+            Panel diagHost = subDiagPanels[0];
+            diagHost.AutoScroll = true;
+            diagHost.Padding = new Padding(24, 8, 24, 20);
+
             Panel topBar = new Panel();
-            topBar.Location = new Point(24, 70);
+            topBar.Location = new Point(24, 8);
             topBar.Size = new Size(920, 42);
 
             btnRefreshDiag = CreateButton("Quét chẩn đoán lại", PrimaryColor, true);
@@ -6302,11 +6549,9 @@ namespace DriverChecker
             topBar.Controls.Add(btnExportTechReport);
             topBar.Controls.Add(btnOpenMinidumpFolder);
 
-            page.Controls.Add(lblTitle);
-            page.Controls.Add(lblSub);
-            page.Controls.Add(topBar);
+            diagHost.Controls.Add(topBar);
 
-            int startY = 120;
+            int startY = 58;
 
             // --- THẺ 1: PHÂN TÍCH MÀN HÌNH XANH (BSOD CRASH DUMP) ---
             Panel cardBsod = CreateCardPanel(24, startY, 920, 150);
@@ -6334,7 +6579,7 @@ namespace DriverChecker
 
             cardBsod.Controls.Add(lblBsodTitle);
             cardBsod.Controls.Add(lvBsodEvents);
-            page.Controls.Add(cardBsod);
+            diagHost.Controls.Add(cardBsod);
             startY += 160;
 
             // --- THẺ 2: PHÂN TÍCH MÃ LỖI MỞ APP (EXIT CODE + EVENT VIEWER + CRASH/LOG) ---
@@ -6392,7 +6637,7 @@ namespace DriverChecker
             cardAppErrors.Controls.Add(btnQuickFixError);
             cardAppErrors.Controls.Add(lvAppErrors);
             cardAppErrors.Controls.Add(txtSelectedErrorFix);
-            page.Controls.Add(cardAppErrors);
+            diagHost.Controls.Add(cardAppErrors);
             startY += 284;
 
             // --- THẺ 2: SỨC KHỎE Ổ ĐĨA SSD / HDD (S.M.A.R.T) ---
@@ -6422,7 +6667,7 @@ namespace DriverChecker
 
             cardDisks.Controls.Add(lblDiskTitle);
             cardDisks.Controls.Add(lvDiskHealth);
-            page.Controls.Add(cardDisks);
+            diagHost.Controls.Add(cardDisks);
             startY += 170;
 
             // --- THẺ 3: TÌNH TRẠNG PIN LAPTOP & ĐỘ CHAI PIN ---
@@ -6488,7 +6733,7 @@ namespace DriverChecker
             cardBattery.Controls.Add(lblBatteryDetails);
             cardBattery.Controls.Add(prgBatteryHealth);
             cardBattery.Controls.Add(btnBatteryGenReport);
-            page.Controls.Add(cardBattery);
+            diagHost.Controls.Add(cardBattery);
             startY += 125;
 
             // --- THẺ 4: NHẬT KÝ THAO TÁC & AUDIT TRAIL AN TOÀN ---
@@ -6518,7 +6763,502 @@ namespace DriverChecker
 
             cardAudit.Controls.Add(lblAuditTitle);
             cardAudit.Controls.Add(lvAuditLog);
-            page.Controls.Add(cardAudit);
+            diagHost.Controls.Add(cardAudit);
+
+            BuildDiagSubTabJunkAndTweaks(subDiagPanels[1]);
+            BuildDiagSubTabStartup(subDiagPanels[2]);
+
+            page.Controls.Add(bodyWrap);
+            page.Controls.Add(topHeader);
+            SwitchDiagSubTab(0);
+        }
+
+        private void SwitchDiagSubTab(int idx)
+        {
+            currentDiagSubTab = idx;
+            for (int i = 0; i < 3; i++)
+            {
+                if (subDiagPanels[i] != null) subDiagPanels[i].Visible = (i == idx);
+                if (subDiagBtns[i] != null)
+                {
+                    bool active = (i == idx);
+                    subDiagBtns[i].BackColor = active ? PrimaryColor : CardBg;
+                    subDiagBtns[i].ForeColor = active ? Color.White : TextPrimary;
+                    subDiagBtns[i].Font = new Font("Segoe UI", 8.8f, active ? FontStyle.Bold : FontStyle.Regular);
+                }
+            }
+        }
+
+        private void BuildDiagSubTabJunkAndTweaks(Panel host)
+        {
+            Panel topTools = new Panel();
+            topTools.Dock = DockStyle.Top;
+            topTools.Height = 46;
+            topTools.Padding = new Padding(24, 6, 24, 6);
+            topTools.BackColor = BgColor;
+            topTools.Tag = "PAGE_BG";
+
+            Button btnScanJunk = CreateButton("Quét rác ổ C", PrimaryColor, true);
+            btnScanJunk.Location = new Point(24, 6);
+            btnScanJunk.Size = new Size(140, 32);
+            btnScanJunk.Click += async delegate(object s, EventArgs e) { await ScanJunkAndTweaksAsync(); };
+
+            Button btnCleanJunk = CreateButton("Dọn sạch mục đã chọn", Color.FromArgb(220, 38, 38), true);
+            btnCleanJunk.Location = new Point(172, 6);
+            btnCleanJunk.Size = new Size(185, 32);
+            btnCleanJunk.Click += async delegate(object s, EventArgs e) { await CleanSelectedJunkAsync(); };
+
+            Button btnDismClean = new Button();
+            btnDismClean.Text = "DISM Dọn WinSxS (Nâng cao)";
+            btnDismClean.Location = new Point(365, 6);
+            btnDismClean.Size = new Size(205, 32);
+            btnDismClean.FlatStyle = FlatStyle.Flat;
+            btnDismClean.FlatAppearance.BorderColor = CardBorder;
+            btnDismClean.Font = new Font("Segoe UI", 8.6f, FontStyle.Bold);
+            btnDismClean.Cursor = Cursors.Hand;
+            btnDismClean.UseMnemonic = false;
+            btnDismClean.Click += async delegate(object s, EventArgs e) { await RunDismCleanupAsync(); };
+
+            lblJunkTotal = new Label();
+            lblJunkTotal.Text = "Đang chờ quét dung lượng rác hệ thống...";
+            lblJunkTotal.Location = new Point(582, 12);
+            lblJunkTotal.Size = new Size(370, 22);
+            lblJunkTotal.Font = new Font("Segoe UI", 8.8f, FontStyle.Bold);
+            lblJunkTotal.ForeColor = TextSecondary;
+            lblJunkTotal.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            lblJunkTotal.UseMnemonic = false;
+
+            topTools.Controls.Add(btnScanJunk);
+            topTools.Controls.Add(btnCleanJunk);
+            topTools.Controls.Add(btnDismClean);
+            topTools.Controls.Add(lblJunkTotal);
+
+            Panel bottomTweaks = new Panel();
+            bottomTweaks.Dock = DockStyle.Bottom;
+            bottomTweaks.Height = 160;
+            bottomTweaks.Padding = new Padding(24, 8, 24, 12);
+            bottomTweaks.BackColor = BgColor;
+            bottomTweaks.Tag = "PAGE_BG";
+
+            Panel cardTweaks = CreateCardPanel(24, 6, 920, 144);
+            cardTweaks.Dock = DockStyle.Fill;
+
+            Label lblTwTitle = new Label();
+            lblTwTitle.Text = "Cảnh báo BitLocker & Tối ưu nhanh sau khi cài Windows (1-Click Tweaks)";
+            lblTwTitle.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
+            lblTwTitle.ForeColor = TextPrimary;
+            lblTwTitle.Location = new Point(14, 10);
+            lblTwTitle.AutoSize = true;
+            lblTwTitle.UseMnemonic = false;
+
+            lblBitLockerStatus = new Label();
+            lblBitLockerStatus.Text = "Đang kiểm tra trạng thái mã hóa BitLocker trên các phân vùng...";
+            lblBitLockerStatus.Font = new Font("Segoe UI", 8.8f, FontStyle.Bold);
+            lblBitLockerStatus.ForeColor = Color.FromArgb(217, 119, 6);
+            lblBitLockerStatus.Location = new Point(14, 34);
+            lblBitLockerStatus.Size = new Size(890, 20);
+            lblBitLockerStatus.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            lblBitLockerStatus.UseMnemonic = false;
+
+            Button btnPerfPlan = CreateButton("⚡ Bật High / Ultimate Performance", Color.FromArgb(22, 163, 74), true);
+            btnPerfPlan.Location = new Point(14, 62);
+            btnPerfPlan.Size = new Size(255, 32);
+            btnPerfPlan.Click += delegate(object s, EventArgs e)
+            {
+                string planName;
+                bool ok = PostInstallTweaksHelper.EnableHighOrUltimatePerformancePlan(out planName);
+                MessageBox.Show(ok
+                    ? "Đã kích hoạt chế độ nguồn: " + planName + "!"
+                    : "Không thể đổi Power Plan. Hãy chạy quyền Administrator.",
+                    "Tối ưu hiệu năng", MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+                if (ok) Logger.Log("[Tweak] Đã bật Power Plan: " + planName);
+            };
+
+            Button btnPhotoViewer = new Button();
+            btnPhotoViewer.Text = "🖼 Mở lại Windows Photo Viewer cổ điển";
+            btnPhotoViewer.Location = new Point(280, 62);
+            btnPhotoViewer.Size = new Size(270, 32);
+            btnPhotoViewer.FlatStyle = FlatStyle.Flat;
+            btnPhotoViewer.FlatAppearance.BorderColor = CardBorder;
+            btnPhotoViewer.Font = new Font("Segoe UI", 8.8f, FontStyle.Bold);
+            btnPhotoViewer.Cursor = Cursors.Hand;
+            btnPhotoViewer.UseMnemonic = false;
+            btnPhotoViewer.Click += delegate(object s, EventArgs e)
+            {
+                bool ok = PostInstallTweaksHelper.RestoreClassicPhotoViewer();
+                MessageBox.Show(ok
+                    ? "Đã khôi phục Windows Photo Viewer cổ điển (JPG/PNG/BMP/GIF) trong 'Open with'!"
+                    : "Không ghi được Registry (cần quyền Administrator).",
+                    "Windows Photo Viewer", MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+                if (ok) Logger.Log("[Tweak] Đã khôi phục Windows Photo Viewer cổ điển.");
+            };
+
+            chkTweakFastBoot = new CheckBox();
+            chkTweakFastBoot.Text = "Tắt Fast Startup (giúp nhận đủ Driver & tắt nguồn sạch trên SSD)";
+            chkTweakFastBoot.Location = new Point(16, 104);
+            chkTweakFastBoot.Size = new Size(445, 24);
+            chkTweakFastBoot.Font = new Font("Segoe UI", 8.9f);
+            chkTweakFastBoot.ForeColor = TextPrimary;
+            chkTweakFastBoot.UseMnemonic = false;
+            chkTweakFastBoot.CheckedChanged += delegate(object s, EventArgs e)
+            {
+                if (!chkTweakFastBoot.Focused) return;
+                if (!PostInstallTweaksHelper.SetFastStartupDisabled(chkTweakFastBoot.Checked))
+                {
+                    MessageBox.Show("Cần quyền Administrator để thay đổi cấu hình Fast Startup.", "Thông báo");
+                }
+                else
+                {
+                    Logger.Log("[Tweak] Fast Startup Disabled = " + chkTweakFastBoot.Checked);
+                }
+            };
+
+            chkTweakHideExt = new CheckBox();
+            chkTweakHideExt.Text = "Luôn hiện đuôi file (.exe, .dll, .inf, .cab)";
+            chkTweakHideExt.Location = new Point(475, 104);
+            chkTweakHideExt.Size = new Size(340, 24);
+            chkTweakHideExt.Font = new Font("Segoe UI", 8.9f);
+            chkTweakHideExt.ForeColor = TextPrimary;
+            chkTweakHideExt.UseMnemonic = false;
+            chkTweakHideExt.CheckedChanged += delegate(object s, EventArgs e)
+            {
+                if (!chkTweakHideExt.Focused) return;
+                if (PostInstallTweaksHelper.SetShowFileExtensions(chkTweakHideExt.Checked))
+                {
+                    Logger.Log("[Tweak] Show File Extensions = " + chkTweakHideExt.Checked);
+                }
+            };
+
+            cardTweaks.Controls.Add(lblTwTitle);
+            cardTweaks.Controls.Add(lblBitLockerStatus);
+            cardTweaks.Controls.Add(btnPerfPlan);
+            cardTweaks.Controls.Add(btnPhotoViewer);
+            cardTweaks.Controls.Add(chkTweakFastBoot);
+            cardTweaks.Controls.Add(chkTweakHideExt);
+            bottomTweaks.Controls.Add(cardTweaks);
+
+            Panel listWrap = new Panel();
+            listWrap.Dock = DockStyle.Fill;
+            listWrap.Padding = new Padding(24, 4, 24, 4);
+            listWrap.BackColor = BgColor;
+            listWrap.Tag = "PAGE_BG";
+
+            lvJunkTargets = new ListView();
+            lvJunkTargets.Dock = DockStyle.Fill;
+            lvJunkTargets.View = View.Details;
+            lvJunkTargets.CheckBoxes = true;
+            lvJunkTargets.FullRowSelect = true;
+            lvJunkTargets.GridLines = true;
+            lvJunkTargets.Font = new Font("Segoe UI", 9f);
+            lvJunkTargets.BackColor = CardBg;
+            lvJunkTargets.BorderStyle = BorderStyle.FixedSingle;
+            lvJunkTargets.Columns.Add("Mục rác hệ thống", 230);
+            lvJunkTargets.Columns.Add("Dung lượng", 105);
+            lvJunkTargets.Columns.Add("Số file", 85);
+            lvJunkTargets.Columns.Add("Đường dẫn", 260);
+            lvJunkTargets.Columns.Add("Ghi chú an toàn", 250);
+            lvJunkTargets.ItemChecked += delegate(object s, ItemCheckedEventArgs e) { UpdateJunkTotalLabel(); };
+            listWrap.Controls.Add(lvJunkTargets);
+
+            host.Controls.Add(listWrap);
+            host.Controls.Add(bottomTweaks);
+            host.Controls.Add(topTools);
+        }
+
+        private void BuildDiagSubTabStartup(Panel host)
+        {
+            Panel topTools = new Panel();
+            topTools.Dock = DockStyle.Top;
+            topTools.Height = 46;
+            topTools.Padding = new Padding(24, 6, 24, 6);
+            topTools.BackColor = BgColor;
+            topTools.Tag = "PAGE_BG";
+
+            Button btnScanStartup = CreateButton("Quét lại Startup", PrimaryColor, true);
+            btnScanStartup.Location = new Point(24, 6);
+            btnScanStartup.Size = new Size(145, 32);
+            btnScanStartup.Click += async delegate(object s, EventArgs e) { await ScanStartupItemsAsync(); };
+
+            Button btnEnableStartup = CreateButton("Bật khởi động", Color.FromArgb(22, 163, 74), true);
+            btnEnableStartup.Location = new Point(177, 6);
+            btnEnableStartup.Size = new Size(135, 32);
+            btnEnableStartup.Click += delegate(object s, EventArgs e) { ToggleSelectedStartupState(true); };
+
+            Button btnDisableStartup = CreateButton("Tắt khởi động", Color.FromArgb(217, 119, 6), true);
+            btnDisableStartup.Location = new Point(320, 6);
+            btnDisableStartup.Size = new Size(135, 32);
+            btnDisableStartup.Click += delegate(object s, EventArgs e) { ToggleSelectedStartupState(false); };
+
+            Button btnDeleteStartup = CreateButton("Xóa mục chọn", Color.FromArgb(220, 38, 38), true);
+            btnDeleteStartup.Location = new Point(463, 6);
+            btnDeleteStartup.Size = new Size(130, 32);
+            btnDeleteStartup.Click += delegate(object s, EventArgs e) { DeleteSelectedStartupEntry(); };
+
+            Button btnOpenStartupLoc = new Button();
+            btnOpenStartupLoc.Text = "Mở vị trí file";
+            btnOpenStartupLoc.Location = new Point(601, 6);
+            btnOpenStartupLoc.Size = new Size(125, 32);
+            btnOpenStartupLoc.FlatStyle = FlatStyle.Flat;
+            btnOpenStartupLoc.FlatAppearance.BorderColor = CardBorder;
+            btnOpenStartupLoc.Font = new Font("Segoe UI", 8.8f);
+            btnOpenStartupLoc.Cursor = Cursors.Hand;
+            btnOpenStartupLoc.UseMnemonic = false;
+            btnOpenStartupLoc.Click += delegate(object s, EventArgs e)
+            {
+                StartupEntryItem sel = GetSelectedStartupItem();
+                if (sel == null || string.IsNullOrEmpty(sel.FilePath) || !File.Exists(sel.FilePath))
+                {
+                    MessageBox.Show("Không tìm thấy đường dẫn file thực thi cho mục này.", "Thông báo");
+                    return;
+                }
+                try { Process.Start("explorer.exe", "/select,\"" + sel.FilePath + "\""); } catch { }
+            };
+
+            topTools.Controls.Add(btnScanStartup);
+            topTools.Controls.Add(btnEnableStartup);
+            topTools.Controls.Add(btnDisableStartup);
+            topTools.Controls.Add(btnDeleteStartup);
+            topTools.Controls.Add(btnOpenStartupLoc);
+
+            Panel listWrap = new Panel();
+            listWrap.Dock = DockStyle.Fill;
+            listWrap.Padding = new Padding(24, 4, 24, 16);
+            listWrap.BackColor = BgColor;
+            listWrap.Tag = "PAGE_BG";
+
+            lvStartupItems = new ListView();
+            lvStartupItems.Dock = DockStyle.Fill;
+            lvStartupItems.View = View.Details;
+            lvStartupItems.FullRowSelect = true;
+            lvStartupItems.GridLines = true;
+            lvStartupItems.Font = new Font("Segoe UI", 9f);
+            lvStartupItems.BackColor = CardBg;
+            lvStartupItems.BorderStyle = BorderStyle.FixedSingle;
+            lvStartupItems.Columns.Add("Tên mục khởi động", 210);
+            lvStartupItems.Columns.Add("Nguồn", 155);
+            lvStartupItems.Columns.Add("Trạng thái", 110);
+            lvStartupItems.Columns.Add("Lệnh chạy / Đường dẫn", 430);
+            listWrap.Controls.Add(lvStartupItems);
+
+            host.Controls.Add(listWrap);
+            host.Controls.Add(topTools);
+        }
+
+        private async Task ScanJunkAndTweaksAsync()
+        {
+            var res = await Task.Run(new Func<object[]>(delegate()
+            {
+                List<JunkCleanTarget> targets = SystemJunkCleaner.ScanSystemJunkTargets();
+                bool blEnc;
+                string blSummary = PostInstallTweaksHelper.CheckBitLockerSummary(out blEnc);
+                bool fastBootOff = PostInstallTweaksHelper.IsFastStartupDisabled();
+                bool showExt = PostInstallTweaksHelper.IsFileExtensionsShown();
+                return new object[] { targets, blSummary, blEnc, fastBootOff, showExt };
+            }));
+
+            SafeInvoke(delegate()
+            {
+                junkTargetList = (List<JunkCleanTarget>)res[0];
+                if (lvJunkTargets != null)
+                {
+                    lvJunkTargets.BeginUpdate();
+                    lvJunkTargets.Items.Clear();
+                    for (int i = 0; i < junkTargetList.Count; i++)
+                    {
+                        JunkCleanTarget t = junkTargetList[i];
+                        var lvi = new ListViewItem(t.Name);
+                        lvi.SubItems.Add(FormatSizeBytes(t.SizeBytes));
+                        lvi.SubItems.Add(t.FileCount.ToString());
+                        lvi.SubItems.Add(t.PathDisplay);
+                        lvi.SubItems.Add(t.Description);
+                        lvi.Checked = t.Checked;
+                        lvi.Tag = t;
+                        if (t.SizeBytes == 0) lvi.ForeColor = TextSecondary;
+                        lvJunkTargets.Items.Add(lvi);
+                    }
+                    lvJunkTargets.EndUpdate();
+                }
+                UpdateJunkTotalLabel();
+
+                if (lblBitLockerStatus != null)
+                {
+                    bool blEnc = (bool)res[2];
+                    lblBitLockerStatus.Text = "BitLocker: " + (string)res[1];
+                    lblBitLockerStatus.ForeColor = blEnc ? Color.FromArgb(220, 38, 38) : Color.FromArgb(22, 163, 74);
+                }
+                if (chkTweakFastBoot != null) chkTweakFastBoot.Checked = (bool)res[3];
+                if (chkTweakHideExt != null) chkTweakHideExt.Checked = (bool)res[4];
+            });
+        }
+
+        private void UpdateJunkTotalLabel()
+        {
+            if (lblJunkTotal == null || lvJunkTargets == null) return;
+            long selectedBytes = 0;
+            int selectedCount = 0;
+            foreach (ListViewItem lvi in lvJunkTargets.Items)
+            {
+                JunkCleanTarget t = lvi.Tag as JunkCleanTarget;
+                if (t != null)
+                {
+                    t.Checked = lvi.Checked;
+                    if (lvi.Checked)
+                    {
+                        selectedBytes += t.SizeBytes;
+                        selectedCount++;
+                    }
+                }
+            }
+            lblJunkTotal.Text = string.Format("Đã chọn {0} mục — Có thể giải phóng ~{1}", selectedCount, FormatSizeBytes(selectedBytes));
+        }
+
+        private async Task CleanSelectedJunkAsync()
+        {
+            if (lvJunkTargets == null) return;
+            List<JunkCleanTarget> chosen = new List<JunkCleanTarget>();
+            foreach (ListViewItem lvi in lvJunkTargets.Items)
+            {
+                JunkCleanTarget t = lvi.Tag as JunkCleanTarget;
+                if (t != null && lvi.Checked) chosen.Add(t);
+            }
+            if (chosen.Count == 0)
+            {
+                MessageBox.Show("Hãy tick chọn ít nhất một mục rác để dọn.", "Thông báo");
+                return;
+            }
+            if (MessageBox.Show(string.Format("Xác nhận dọn sạch {0} mục rác hệ thống đã chọn?\n(Các file đang bị phần mềm mở sẽ được tự động bỏ qua an toàn.)", chosen.Count),
+                "Dọn rác ổ C", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            {
+                return;
+            }
+
+            if (lblJunkTotal != null) lblJunkTotal.Text = "Đang dọn rác ổ C...";
+            var result = await Task.Run(new Func<object[]>(delegate()
+            {
+                long freed;
+                int removed;
+                SystemJunkCleaner.CleanSelectedTargets(chosen, out freed, out removed);
+                return new object[] { freed, removed };
+            }));
+
+            long freedBytes = (long)result[0];
+            int removedFiles = (int)result[1];
+            Logger.Log(string.Format("[Cleaner] Dọn rác ổ C xong: {0} ({1} file)", FormatSizeBytes(freedBytes), removedFiles));
+            MessageBox.Show(string.Format("Đã dọn sạch rác ổ C!\n- Dung lượng giải phóng: {0}\n- Số file đã xóa: {1}", FormatSizeBytes(freedBytes), removedFiles),
+                "Hoàn tất Dọn rác", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            await ScanJunkAndTweaksAsync();
+        }
+
+        private async Task RunDismCleanupAsync()
+        {
+            if (MessageBox.Show("Chạy lệnh DISM /Online /Cleanup-Image /StartComponentCleanup để nén & xóa gói Windows Update cũ trong WinSxS?\nQuá trình này mất 1-3 phút.",
+                "DISM Dọn WinSxS", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            {
+                return;
+            }
+            if (lblJunkTotal != null) lblJunkTotal.Text = "Đang chạy DISM StartComponentCleanup...";
+            int exitCode = await Task.Run(new Func<int>(delegate()
+            {
+                try
+                {
+                    var psi = new ProcessStartInfo("dism.exe", "/Online /Cleanup-Image /StartComponentCleanup");
+                    psi.CreateNoWindow = true;
+                    psi.UseShellExecute = false;
+                    var p = Process.Start(psi);
+                    if (p != null) { p.WaitForExit(); return p.ExitCode; }
+                }
+                catch { }
+                return -1;
+            }));
+            Logger.Log("[DISM] StartComponentCleanup ExitCode = " + exitCode);
+            MessageBox.Show(exitCode == 0
+                ? "DISM đã dọn sạch WinSxS thành công!"
+                : "DISM kết thúc với mã: " + exitCode + " (Hãy đảm bảo chạy app với quyền Administrator).",
+                "Kết quả DISM", MessageBoxButtons.OK, exitCode == 0 ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+            await ScanJunkAndTweaksAsync();
+        }
+
+        private async Task ScanStartupItemsAsync()
+        {
+            var items = await Task.Run(new Func<List<StartupEntryItem>>(delegate()
+            {
+                return StartupItemManager.ScanAllStartupItems();
+            }));
+
+            SafeInvoke(delegate()
+            {
+                startupItemList = items;
+                RenderStartupItemsList();
+            });
+        }
+
+        private void RenderStartupItemsList()
+        {
+            if (lvStartupItems == null) return;
+            lvStartupItems.BeginUpdate();
+            lvStartupItems.Items.Clear();
+            for (int i = 0; i < startupItemList.Count; i++)
+            {
+                StartupEntryItem item = startupItemList[i];
+                var lvi = new ListViewItem(item.Name);
+                lvi.SubItems.Add(item.SourceKind);
+                lvi.SubItems.Add(item.IsEnabled ? "Đang bật" : "Đã tắt");
+                lvi.SubItems.Add(item.Command);
+                lvi.ForeColor = item.IsEnabled ? TextPrimary : TextSecondary;
+                lvi.Tag = item;
+                lvStartupItems.Items.Add(lvi);
+            }
+            lvStartupItems.EndUpdate();
+        }
+
+        private StartupEntryItem GetSelectedStartupItem()
+        {
+            if (lvStartupItems == null || lvStartupItems.SelectedItems.Count == 0) return null;
+            return lvStartupItems.SelectedItems[0].Tag as StartupEntryItem;
+        }
+
+        private void ToggleSelectedStartupState(bool enable)
+        {
+            StartupEntryItem sel = GetSelectedStartupItem();
+            if (sel == null)
+            {
+                MessageBox.Show("Hãy chọn một mục khởi động trong danh sách.", "Thông báo");
+                return;
+            }
+            if (StartupItemManager.SetItemEnabled(sel, enable))
+            {
+                Logger.Log(string.Format("[Startup] {0} mục: {1}", enable ? "Bật" : "Tắt", sel.Name));
+                RenderStartupItemsList();
+            }
+            else
+            {
+                MessageBox.Show("Không thể thay đổi trạng thái mục này (có thể cần quyền Administrator hoặc Startup Folder không hỗ trợ tắt tạm).", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        private void DeleteSelectedStartupEntry()
+        {
+            StartupEntryItem sel = GetSelectedStartupItem();
+            if (sel == null)
+            {
+                MessageBox.Show("Hãy chọn một mục khởi động để xóa.", "Thông báo");
+                return;
+            }
+            if (MessageBox.Show(string.Format("Xóa vĩnh viễn mục khởi động này?\n\nTên: {0}\nNguồn: {1}", sel.Name, sel.SourceKind),
+                "Xác nhận xóa Startup", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+            {
+                return;
+            }
+            if (StartupItemManager.DeleteStartupItem(sel))
+            {
+                Logger.Log("[Startup] Đã xóa mục: " + sel.Name);
+                startupItemList.Remove(sel);
+                RenderStartupItemsList();
+            }
+            else
+            {
+                MessageBox.Show("Không thể xóa mục này (cần quyền Administrator).", "Lỗi", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         }
 
         private async Task LoadDiagnosticsAsync()
@@ -6532,7 +7272,9 @@ namespace DriverChecker
                 ScanBsodDumpsAsync(),
                 ScanAppErrorsAndLogsAsync(),
                 ScanDiskHealthAsync(),
-                ScanBatteryHealthAsync()
+                ScanBatteryHealthAsync(),
+                ScanJunkAndTweaksAsync(),
+                ScanStartupItemsAsync()
             );
 
             SafeInvoke(delegate()

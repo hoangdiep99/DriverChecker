@@ -1,21 +1,24 @@
 ================================================================================
-              DRIVER CHECKER & PC MANAGER v5.0 PRO - HƯỚNG DẪN NHANH
+              DRIVER CHECKER & PC MANAGER v5.1 PRO - HƯỚNG DẪN NHANH
 ================================================================================
 
 I. GIỚI THIỆU
-- Công cụ gọn nhẹ (~595 KB), chạy ngay không cần cài đặt cho Windows 10/11,
-  Safe Mode và WinPE.
+- Công cụ gọn nhẹ (~680 KB), chạy ngay không cần cài đặt cho Windows 10/11,
+  Safe Mode và WinPE. Hỗ trợ Tự cập nhật 1-Click trực tiếp từ GitHub trong app.
 - Tích hợp 7 phân hệ dành cho Kỹ thuật viên & người dùng cá nhân:
   1. Bảng điều khiển: Thông số máy, Serial/Service Tag, CPU/RAM/Disk thời gian thực.
   2. Cập nhật & Nạp Driver: Hợp nhất Windows Update + Nạp .CAB (HWID/Mã 28/Mã 22),
-     Bật/Gỡ thiết bị ảo & hiển thị tốc độ tải, dung lượng theo thời gian thực.
+     Cập nhật tất cả, Ẩn/Hiện lại bản cập nhật, Bật/Gỡ thiết bị & đo tốc độ tải.
   3. Gỡ app & Diệt rác: Quét NTFS $MFT đa nguồn, Gỡ App hãng Mainboard + chặn WPBT,
      Crapware Buster, Safe Mode/WinPE, Giám sát cài đặt ETW, Kho cách ly & Lá chắn 4 lớp.
   4. Driver Máy in: Dò máy in LAN (IP/9100/631), danh mục model & sao lưu PrintBRM.
   5. Quản lý Driver Store: Sao lưu nén .ZIP, dọn gói cũ/không dùng qua pnputil.
-  6. Cài đặt ứng dụng: Dạng thẻ bấm chọn nhanh 1-Click qua Winget & link chính thức.
-  7. Chẩn đoán & Cứu hộ: Đọc BSOD Minidump, S.M.A.R.T ổ cứng, Chai pin, Sửa mạng &
-     Xuất Biên bản bàn giao kỹ thuật HTML.
+  6. Cài đặt ứng dụng: Tự nhận diện app đã có trên máy (thẻ xanh "✓ Đã có"),
+     bấm chọn nhanh Visual C++ AIO, DirectX, .NET 8, NVIDIA/Intel Panel, EVKey, Everything, ShareX...
+  7. Chẩn đoán, Dọn rác ổ C & Tối ưu:
+     - Sub-tab 1: BSOD Minidump, Bắt lỗi Mở App (Exit Code + Event Viewer + Log + Fix), S.M.A.R.T, Pin, Audit Trail.
+     - Sub-tab 2: Dọn rác ổ C (Temp/Update/WER/Prefetch/Recycle Bin/DISM WinSxS), cảnh báo BitLocker & Tối ưu Win.
+     - Sub-tab 3: Quản lý Khởi động (Startup HKCU/HKLM/Startup Folder/Scheduled Task).
 
 --------------------------------------------------------------------------------
 II. QUY TRÌNH CHUẨN KHI CÀI LẠI WINDOWS
