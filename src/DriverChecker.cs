@@ -463,6 +463,7 @@ namespace DriverChecker
         private ListView lvJunkTargets;
         private Label lblJunkTotal;
         private List<JunkCleanTarget> junkTargetList = new List<JunkCleanTarget>();
+        private bool isPopulatingJunkList = false;
         private Label lblBitLockerStatus;
         private CheckBox chkTweakFastBoot;
         private CheckBox chkTweakHideExt;
@@ -6957,7 +6958,15 @@ namespace DriverChecker
             lvJunkTargets.Columns.Add("Số file", 85);
             lvJunkTargets.Columns.Add("Đường dẫn", 260);
             lvJunkTargets.Columns.Add("Ghi chú an toàn", 250);
-            lvJunkTargets.ItemChecked += delegate(object s, ItemCheckedEventArgs e) { UpdateJunkTotalLabel(); };
+            lvJunkTargets.ItemChecked += delegate(object s, ItemCheckedEventArgs e)
+            {
+                if (isPopulatingJunkList) return;
+                if (e != null && e.Item != null && e.Item.Tag is JunkCleanTarget)
+                {
+                    ((JunkCleanTarget)e.Item.Tag).Checked = e.Item.Checked;
+                }
+                UpdateJunkTotalLabel();
+            };
             listWrap.Controls.Add(lvJunkTargets);
 
             host.Controls.Add(listWrap);
@@ -7014,11 +7023,20 @@ namespace DriverChecker
                 try { Process.Start("explorer.exe", "/select,\"" + sel.FilePath + "\""); } catch { }
             };
 
+            Label lblStartupHint = new Label();
+            lblStartupHint.Text = "Mẹo: Bấm trực tiếp công tắc gạt ở cột \"Bật / Tắt\" để chỉnh nhanh";
+            lblStartupHint.Location = new Point(735, 13);
+            lblStartupHint.AutoSize = true;
+            lblStartupHint.Font = new Font("Segoe UI", 8.4f, FontStyle.Italic);
+            lblStartupHint.ForeColor = TextSecondary;
+            lblStartupHint.UseMnemonic = false;
+
             topTools.Controls.Add(btnScanStartup);
             topTools.Controls.Add(btnEnableStartup);
             topTools.Controls.Add(btnDisableStartup);
             topTools.Controls.Add(btnDeleteStartup);
             topTools.Controls.Add(btnOpenStartupLoc);
+            topTools.Controls.Add(lblStartupHint);
 
             Panel listWrap = new Panel();
             listWrap.Dock = DockStyle.Fill;
@@ -7031,13 +7049,157 @@ namespace DriverChecker
             lvStartupItems.View = View.Details;
             lvStartupItems.FullRowSelect = true;
             lvStartupItems.GridLines = true;
+            lvStartupItems.OwnerDraw = true;
             lvStartupItems.Font = new Font("Segoe UI", 9f);
             lvStartupItems.BackColor = CardBg;
             lvStartupItems.BorderStyle = BorderStyle.FixedSingle;
-            lvStartupItems.Columns.Add("Tên mục khởi động", 210);
-            lvStartupItems.Columns.Add("Nguồn", 155);
-            lvStartupItems.Columns.Add("Trạng thái", 110);
-            lvStartupItems.Columns.Add("Lệnh chạy / Đường dẫn", 430);
+
+            ImageList rowHeightImg = new ImageList();
+            rowHeightImg.ImageSize = new Size(1, 28);
+            lvStartupItems.SmallImageList = rowHeightImg;
+
+            try
+            {
+                typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                    .SetValue(lvStartupItems, true, null);
+            }
+            catch { }
+
+            lvStartupItems.Columns.Add("Tên mục khởi động", 215);
+            lvStartupItems.Columns.Add("Nguồn", 145);
+            lvStartupItems.Columns.Add("Bật / Tắt", 124);
+            lvStartupItems.Columns.Add("Lệnh chạy / Đường dẫn", 420);
+
+            lvStartupItems.DrawColumnHeader += delegate(object s, DrawListViewColumnHeaderEventArgs e)
+            {
+                Color hdrBg = isDarkMode ? Color.FromArgb(30, 41, 59) : Color.FromArgb(241, 245, 249);
+                Color hdrBorder = CardBorder;
+                using (SolidBrush br = new SolidBrush(hdrBg)) e.Graphics.FillRectangle(br, e.Bounds);
+                using (Pen p = new Pen(hdrBorder)) e.Graphics.DrawLine(p, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+                using (Pen p = new Pen(hdrBorder)) e.Graphics.DrawLine(p, e.Bounds.Right - 1, e.Bounds.Top, e.Bounds.Right - 1, e.Bounds.Bottom);
+                Rectangle textRect = new Rectangle(e.Bounds.X + 6, e.Bounds.Y, Math.Max(1, e.Bounds.Width - 10), e.Bounds.Height);
+                TextRenderer.DrawText(e.Graphics, e.Header.Text, new Font("Segoe UI", 8.8f, FontStyle.Bold), textRect, TextPrimary,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            };
+
+            lvStartupItems.DrawItem += delegate(object s, DrawListViewItemEventArgs e)
+            {
+                // Handled in DrawSubItem
+            };
+
+            lvStartupItems.DrawSubItem += delegate(object s, DrawListViewSubItemEventArgs e)
+            {
+                StartupEntryItem st = e.Item.Tag as StartupEntryItem;
+                bool enabled = (st != null && st.IsEnabled);
+                bool selected = e.Item.Selected;
+
+                Color rowBg;
+                if (selected)
+                {
+                    rowBg = isDarkMode ? Color.FromArgb(30, 58, 138) : Color.FromArgb(219, 234, 254);
+                }
+                else if (enabled)
+                {
+                    rowBg = isDarkMode ? Color.FromArgb(14, 42, 30) : Color.FromArgb(240, 253, 244);
+                }
+                else
+                {
+                    rowBg = CardBg;
+                }
+
+                using (SolidBrush bgBr = new SolidBrush(rowBg))
+                {
+                    e.Graphics.FillRectangle(bgBr, e.Bounds);
+                }
+                using (Pen gridPen = new Pen(isDarkMode ? Color.FromArgb(45, 55, 72) : Color.FromArgb(226, 232, 240)))
+                {
+                    e.Graphics.DrawLine(gridPen, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+                }
+
+                if (e.ColumnIndex == 2)
+                {
+                    var oldSmooth = e.Graphics.SmoothingMode;
+                    e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+
+                    int swW = 36;
+                    int swH = 18;
+                    int swX = e.Bounds.X + 8;
+                    int swY = e.Bounds.Y + (e.Bounds.Height - swH) / 2;
+
+                    Color trackColor = enabled
+                        ? Color.FromArgb(22, 163, 74)
+                        : (isDarkMode ? Color.FromArgb(71, 85, 105) : Color.FromArgb(148, 163, 184));
+
+                    using (var path = new System.Drawing.Drawing2D.GraphicsPath())
+                    {
+                        path.AddArc(swX, swY, swH, swH, 90, 180);
+                        path.AddArc(swX + swW - swH, swY, swH, swH, 270, 180);
+                        path.CloseFigure();
+                        using (SolidBrush trBr = new SolidBrush(trackColor)) e.Graphics.FillPath(trBr, path);
+                    }
+
+                    int knobSize = swH - 4;
+                    int knobX = enabled ? (swX + swW - knobSize - 2) : (swX + 2);
+                    int knobY = swY + 2;
+                    using (SolidBrush knBr = new SolidBrush(Color.White))
+                    {
+                        e.Graphics.FillEllipse(knBr, knobX, knobY, knobSize, knobSize);
+                    }
+
+                    e.Graphics.SmoothingMode = oldSmooth;
+
+                    string statusTxt = enabled ? "Đang bật" : "Đã tắt";
+                    Color statusCol = enabled
+                        ? (isDarkMode ? Color.FromArgb(74, 222, 128) : Color.FromArgb(21, 128, 61))
+                        : TextSecondary;
+                    Font statusFont = enabled ? new Font("Segoe UI", 8.6f, FontStyle.Bold) : new Font("Segoe UI", 8.5f, FontStyle.Regular);
+                    Rectangle txtR = new Rectangle(swX + swW + 6, e.Bounds.Y, Math.Max(1, e.Bounds.Width - swW - 16), e.Bounds.Height);
+                    TextRenderer.DrawText(e.Graphics, statusTxt, statusFont, txtR, statusCol,
+                        TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                }
+                else
+                {
+                    Color txtColor = selected
+                        ? (isDarkMode ? Color.White : Color.FromArgb(15, 23, 42))
+                        : (enabled ? TextPrimary : TextSecondary);
+                    Font cellFont = (e.ColumnIndex == 0 && enabled)
+                        ? new Font("Segoe UI", 9f, FontStyle.Bold)
+                        : lvStartupItems.Font;
+                    Rectangle txtR = new Rectangle(e.Bounds.X + 6, e.Bounds.Y, Math.Max(1, e.Bounds.Width - 10), e.Bounds.Height);
+                    TextRenderer.DrawText(e.Graphics, e.SubItem.Text, cellFont, txtR, txtColor,
+                        TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                }
+            };
+
+            lvStartupItems.MouseMove += delegate(object s, MouseEventArgs e)
+            {
+                ListViewHitTestInfo hit = lvStartupItems.HitTest(e.Location);
+                bool overToggle = (hit.Item != null && hit.SubItem != null && hit.Item.SubItems.IndexOf(hit.SubItem) == 2);
+                lvStartupItems.Cursor = overToggle ? Cursors.Hand : Cursors.Default;
+            };
+
+            lvStartupItems.MouseClick += delegate(object s, MouseEventArgs e)
+            {
+                if (e.Button != MouseButtons.Left) return;
+                ListViewHitTestInfo hit = lvStartupItems.HitTest(e.Location);
+                if (hit.Item == null || hit.SubItem == null) return;
+                if (hit.Item.SubItems.IndexOf(hit.SubItem) != 2) return;
+
+                StartupEntryItem item = hit.Item.Tag as StartupEntryItem;
+                if (item == null) return;
+                bool targetState = !item.IsEnabled;
+                if (StartupItemManager.SetItemEnabled(item, targetState))
+                {
+                    Logger.Log(string.Format("[Startup] {0} mục: {1}", targetState ? "Bật" : "Tắt", item.Name));
+                    hit.Item.SubItems[2].Text = item.IsEnabled ? "Đang bật" : "Đã tắt";
+                    lvStartupItems.Invalidate(hit.Item.Bounds);
+                }
+                else
+                {
+                    MessageBox.Show("Không thể thay đổi trạng thái mục này (cần quyền Administrator).", "Thông báo", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            };
+
             listWrap.Controls.Add(lvStartupItems);
 
             host.Controls.Add(listWrap);
@@ -7061,22 +7223,30 @@ namespace DriverChecker
                 junkTargetList = (List<JunkCleanTarget>)res[0];
                 if (lvJunkTargets != null)
                 {
-                    lvJunkTargets.BeginUpdate();
-                    lvJunkTargets.Items.Clear();
-                    for (int i = 0; i < junkTargetList.Count; i++)
+                    isPopulatingJunkList = true;
+                    try
                     {
-                        JunkCleanTarget t = junkTargetList[i];
-                        var lvi = new ListViewItem(t.Name);
-                        lvi.SubItems.Add(FormatSizeBytes(t.SizeBytes));
-                        lvi.SubItems.Add(t.FileCount.ToString());
-                        lvi.SubItems.Add(t.PathDisplay);
-                        lvi.SubItems.Add(t.Description);
-                        lvi.Checked = t.Checked;
-                        lvi.Tag = t;
-                        if (t.SizeBytes == 0) lvi.ForeColor = TextSecondary;
-                        lvJunkTargets.Items.Add(lvi);
+                        lvJunkTargets.BeginUpdate();
+                        lvJunkTargets.Items.Clear();
+                        for (int i = 0; i < junkTargetList.Count; i++)
+                        {
+                            JunkCleanTarget t = junkTargetList[i];
+                            var lvi = new ListViewItem(t.Name);
+                            lvi.SubItems.Add(FormatSizeBytes(t.SizeBytes));
+                            lvi.SubItems.Add(t.FileCount.ToString());
+                            lvi.SubItems.Add(t.PathDisplay);
+                            lvi.SubItems.Add(t.Description);
+                            lvi.Checked = t.Checked;
+                            lvi.Tag = t;
+                            if (t.SizeBytes == 0) lvi.ForeColor = TextSecondary;
+                            lvJunkTargets.Items.Add(lvi);
+                        }
+                        lvJunkTargets.EndUpdate();
                     }
-                    lvJunkTargets.EndUpdate();
+                    finally
+                    {
+                        isPopulatingJunkList = false;
+                    }
                 }
                 UpdateJunkTotalLabel();
 
@@ -7093,20 +7263,16 @@ namespace DriverChecker
 
         private void UpdateJunkTotalLabel()
         {
-            if (lblJunkTotal == null || lvJunkTargets == null) return;
+            if (lblJunkTotal == null || junkTargetList == null) return;
             long selectedBytes = 0;
             int selectedCount = 0;
-            foreach (ListViewItem lvi in lvJunkTargets.Items)
+            for (int i = 0; i < junkTargetList.Count; i++)
             {
-                JunkCleanTarget t = lvi.Tag as JunkCleanTarget;
-                if (t != null)
+                JunkCleanTarget t = junkTargetList[i];
+                if (t != null && t.Checked)
                 {
-                    t.Checked = lvi.Checked;
-                    if (lvi.Checked)
-                    {
-                        selectedBytes += t.SizeBytes;
-                        selectedCount++;
-                    }
+                    selectedBytes += t.SizeBytes;
+                    selectedCount++;
                 }
             }
             lblJunkTotal.Text = string.Format("Đã chọn {0} mục — Có thể giải phóng ~{1}", selectedCount, FormatSizeBytes(selectedBytes));
