@@ -80,6 +80,11 @@ namespace DriverChecker
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         private static extern int SHEmptyRecycleBin(IntPtr hwnd, string pszRootPath, uint dwFlags);
 
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern bool MoveFileEx(string lpExistingFileName, string lpNewFileName, int dwFlags);
+
+        private const int MOVEFILE_DELAY_UNTIL_REBOOT = 0x4;
+
         public static List<JunkCleanTarget> ScanSystemJunkTargets()
         {
             var targets = new List<JunkCleanTarget>();
@@ -204,8 +209,20 @@ namespace DriverChecker
 
         public static void CleanSelectedTargets(List<JunkCleanTarget> targets, out long freedBytes, out int removedFiles)
         {
+            int skippedLocked;
+            long skippedBytes;
+            List<string> lockedPaths;
+            CleanSelectedTargets(targets, out freedBytes, out removedFiles, out skippedLocked, out skippedBytes, out lockedPaths);
+        }
+
+        public static void CleanSelectedTargets(List<JunkCleanTarget> targets, out long freedBytes, out int removedFiles,
+            out int skippedLockedFiles, out long skippedLockedBytes, out List<string> lockedFilePaths)
+        {
             freedBytes = 0;
             removedFiles = 0;
+            skippedLockedFiles = 0;
+            skippedLockedBytes = 0;
+            lockedFilePaths = new List<string>();
             bool pausedWu = false;
 
             if (targets.Any(t => t.Checked && t.NeedsWuauservPause))
@@ -238,7 +255,7 @@ namespace DriverChecker
                         foreach (string root in t.FolderPaths)
                         {
                             if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) continue;
-                            CleanDirectoryContents(root, ref freedBytes, ref removedFiles);
+                            CleanDirectoryContents(root, ref freedBytes, ref removedFiles, ref skippedLockedFiles, ref skippedLockedBytes, lockedFilePaths);
                         }
                     }
                 }
@@ -253,25 +270,54 @@ namespace DriverChecker
             }
         }
 
-        private static void CleanDirectoryContents(string dir, ref long freed, ref int cnt)
+        public static int ScheduleDeleteOnReboot(List<string> filePaths)
+        {
+            int queued = 0;
+            if (filePaths == null) return 0;
+            for (int i = 0; i < filePaths.Count; i++)
+            {
+                try
+                {
+                    if (MoveFileEx(filePaths[i], null, MOVEFILE_DELAY_UNTIL_REBOOT)) queued++;
+                }
+                catch { }
+            }
+            return queued;
+        }
+
+        private static void CleanDirectoryContents(string dir, ref long freed, ref int cnt,
+            ref int lockedCnt, ref long lockedBytes, List<string> lockedPaths)
         {
             try
             {
                 foreach (string f in Directory.GetFiles(dir))
                 {
+                    long len = 0;
+                    try { len = new FileInfo(f).Length; } catch { }
                     try
                     {
-                        long len = new FileInfo(f).Length;
                         File.SetAttributes(f, FileAttributes.Normal);
                         File.Delete(f);
                         freed += len;
                         cnt++;
                     }
-                    catch { }
+                    catch
+                    {
+                        lockedCnt++;
+                        lockedBytes += len;
+                        if (lockedPaths != null && lockedPaths.Count < 2000) lockedPaths.Add(f);
+                    }
                 }
                 foreach (string sub in Directory.GetDirectories(dir))
                 {
-                    CleanDirectoryContents(sub, ref freed, ref cnt);
+                    try
+                    {
+                        FileAttributes attr = File.GetAttributes(sub);
+                        if ((attr & FileAttributes.ReparsePoint) != 0) continue;
+                    }
+                    catch { continue; }
+
+                    CleanDirectoryContents(sub, ref freed, ref cnt, ref lockedCnt, ref lockedBytes, lockedPaths);
                     try { Directory.Delete(sub, false); } catch { }
                 }
             }

@@ -5026,8 +5026,8 @@ namespace DriverChecker
             if (bytes <= 0) return "-";
             if (bytes < 1024) return bytes + " B";
             if (bytes < 1024 * 1024) return string.Format("{0:0} KB", bytes / 1024.0);
-            if (bytes < 1024L * 1024L * 1024L) return string.Format("{0:0.1} MB", bytes / (1024.0 * 1024.0));
-            return string.Format("{0:0.2} GB", bytes / (1024.0 * 1024.0 * 1024.0));
+            if (bytes < 1024L * 1024L * 1024L) return string.Format("{0:0.0} MB", bytes / (1024.0 * 1024.0));
+            return string.Format("{0:0.00} GB", bytes / (1024.0 * 1024.0 * 1024.0));
         }
 
         private static long GetDriverStorePackageSize(string oemInfName)
@@ -7303,15 +7303,44 @@ namespace DriverChecker
             {
                 long freed;
                 int removed;
-                SystemJunkCleaner.CleanSelectedTargets(chosen, out freed, out removed);
-                return new object[] { freed, removed };
+                int lockedCnt;
+                long lockedBytes;
+                List<string> lockedPaths;
+                SystemJunkCleaner.CleanSelectedTargets(chosen, out freed, out removed, out lockedCnt, out lockedBytes, out lockedPaths);
+                return new object[] { freed, removed, lockedCnt, lockedBytes, lockedPaths };
             }));
 
             long freedBytes = (long)result[0];
             int removedFiles = (int)result[1];
-            Logger.Log(string.Format("[Cleaner] Dọn rác ổ C xong: {0} ({1} file)", FormatSizeBytes(freedBytes), removedFiles));
-            MessageBox.Show(string.Format("Đã dọn sạch rác ổ C!\n- Dung lượng giải phóng: {0}\n- Số file đã xóa: {1}", FormatSizeBytes(freedBytes), removedFiles),
-                "Hoàn tất Dọn rác", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            int skippedLocked = (int)result[2];
+            long skippedBytes = (long)result[3];
+            List<string> lockedList = (List<string>)result[4];
+
+            Logger.Log(string.Format("[Cleaner] Dọn rác ổ C xong: xóa {0} ({1} file), bỏ qua khóa {2} ({3} file)",
+                FormatSizeBytes(freedBytes), removedFiles, FormatSizeBytes(skippedBytes), skippedLocked));
+
+            if (skippedLocked > 0)
+            {
+                string msg = string.Format(
+                    "Hoàn tất dọn rác ổ C!\n" +
+                    "- Đã xóa ngay: {0} file ({1})\n" +
+                    "- Đang bị phần mềm / Windows khóa (đang mở): {2} file ({3})\n\n" +
+                    "Bạn có muốn HẸN WINDOWS TỰ XÓA {2} file đang bị khóa này ở lần khởi động lại tới không?",
+                    removedFiles, FormatSizeBytes(freedBytes), skippedLocked, FormatSizeBytes(skippedBytes));
+                if (MessageBox.Show(msg, "Hoàn tất Dọn rác", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes)
+                {
+                    int queued = SystemJunkCleaner.ScheduleDeleteOnReboot(lockedList);
+                    Logger.Log("[Cleaner] Hẹn xóa khi khởi động lại: " + queued + " file");
+                    MessageBox.Show(string.Format("Đã hẹn Windows tự xóa {0} file bị khóa ở lần Restart tiếp theo!", queued),
+                        "Hẹn xóa khi khởi động lại", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            }
+            else
+            {
+                MessageBox.Show(string.Format("Đã dọn sạch rác ổ C!\n- Dung lượng giải phóng: {0}\n- Số file đã xóa: {1}",
+                    FormatSizeBytes(freedBytes), removedFiles),
+                    "Hoàn tất Dọn rác", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
             await ScanJunkAndTweaksAsync();
         }
 
