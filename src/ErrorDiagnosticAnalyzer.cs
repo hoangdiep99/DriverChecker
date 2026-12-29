@@ -456,8 +456,8 @@ namespace DriverChecker
             else if (provider.IndexOf("Service Control Manager", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 meaning = "Dịch vụ hệ thống / Driver nền khởi chạy thất bại hoặc dừng đột ngột";
-                fixSteps = "Kiểm tra file .exe/.sys của Service còn tồn tại không; nếu là service rác từ phần mềm cũ hãy gỡ ở tab Gỡ app & Diệt rác, hoặc chạy SFC sửa lỗi hệ thống.";
-                quickFixAction = "SFC_DISM";
+                fixSteps = "Bấm nút \"🔧 Tắt/Manual Service\" để chuyển Service/Driver lỗi này sang chế độ Manual (khuyên dùng) hoặc Tắt hẳn (Disabled), hết báo lỗi đỏ lúc khởi động Windows.";
+                quickFixAction = "FIX_SERVICE";
             }
             else
             {
@@ -465,6 +465,128 @@ namespace DriverChecker
                 fixSteps = "1) Chạy thử bằng quyền Admin.\n2) Bổ sung Visual C++ AIO + DirectX nếu thiếu thư viện.\n3) Nếu lỗi lặp lại, kiểm tra hệ thống bằng SFC /scannow hoặc gỡ cài lại sạch qua tab Gỡ app.";
                 quickFixAction = "VCREDIST_DX";
             }
+        }
+
+        private static readonly HashSet<string> ProtectedCoreServices = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "RpcSs", "DcomLaunch", "LSM", "EventLog", "PlugPlay", "Winmgmt", "Schedule",
+            "BFE", "MpsSvc", "Dhcp", "Dnscache", "nsi", "LanmanWorkstation", "Power",
+            "ProfSvc", "SamSs", "WinDefend", "CryptSvc", "BrokerInfrastructure", "CoreMessagingRegistrar"
+        };
+
+        public static bool ResolveAndConfigureService(string displayOrServiceLabel, bool disableMode, out string resolvedServiceName, out string detailMsg)
+        {
+            resolvedServiceName = "";
+            detailMsg = "";
+            string raw = (displayOrServiceLabel ?? "").Trim();
+            if (raw.StartsWith("Service:", StringComparison.OrdinalIgnoreCase))
+            {
+                raw = raw.Substring(8).Trim();
+            }
+            if (string.IsNullOrEmpty(raw))
+            {
+                detailMsg = "Không xác định được tên Service từ dòng lỗi này.";
+                return false;
+            }
+
+            try
+            {
+                using (var servicesKey = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services"))
+                {
+                    if (servicesKey != null)
+                    {
+                        string[] subNames = servicesKey.GetSubKeyNames();
+                        string prefixMatch = "";
+                        string containsMatch = "";
+
+                        for (int i = 0; i < subNames.Length; i++)
+                        {
+                            string keyName = subNames[i];
+                            if (string.Equals(keyName, raw, StringComparison.OrdinalIgnoreCase))
+                            {
+                                resolvedServiceName = keyName;
+                                break;
+                            }
+
+                            try
+                            {
+                                using (var sk = servicesKey.OpenSubKey(keyName))
+                                {
+                                    if (sk == null) continue;
+                                    string disp = (sk.GetValue("DisplayName") ?? "").ToString().Trim();
+                                    if (string.IsNullOrEmpty(disp)) continue;
+
+                                    if (string.Equals(disp, raw, StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        resolvedServiceName = keyName;
+                                        break;
+                                    }
+                                    if (string.IsNullOrEmpty(prefixMatch) &&
+                                        (disp.StartsWith(raw, StringComparison.OrdinalIgnoreCase) || raw.StartsWith(disp, StringComparison.OrdinalIgnoreCase)))
+                                    {
+                                        prefixMatch = keyName;
+                                    }
+                                    else if (string.IsNullOrEmpty(containsMatch) &&
+                                        disp.IndexOf(raw, StringComparison.OrdinalIgnoreCase) >= 0)
+                                    {
+                                        containsMatch = keyName;
+                                    }
+                                }
+                            }
+                            catch { }
+                        }
+
+                        if (string.IsNullOrEmpty(resolvedServiceName))
+                        {
+                            resolvedServiceName = !string.IsNullOrEmpty(prefixMatch) ? prefixMatch : containsMatch;
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            if (string.IsNullOrEmpty(resolvedServiceName))
+            {
+                detailMsg = "Không tìm thấy Service/Driver \"" + raw + "\" trong hệ thống (có thể đã được gỡ trước đó).";
+                return false;
+            }
+
+            if (ProtectedCoreServices.Contains(resolvedServiceName))
+            {
+                detailMsg = "Service \"" + resolvedServiceName + "\" là dịch vụ lõi quan trọng của Windows nên app từ chối tắt để đảm bảo an toàn.";
+                return false;
+            }
+
+            string targetMode = disableMode ? "disabled" : "demand";
+            int exitCode;
+            string scOut = UninstallerUtil.RunProcessCapture("sc.exe",
+                string.Format("config \"{0}\" start= {1}", resolvedServiceName, targetMode), 6000, out exitCode);
+
+            if (exitCode == 0)
+            {
+                detailMsg = string.Format("Đã chuyển Service \"{0}\" sang chế độ {1}.",
+                    resolvedServiceName, disableMode ? "Disabled (Tắt hẳn)" : "Manual (Chỉ chạy khi cần)");
+                return true;
+            }
+
+            // Fallback ghi trực tiếp Registry Start (3 = Manual, 4 = Disabled) cho Kernel Driver / Service đặc biệt
+            try
+            {
+                using (var sk = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + resolvedServiceName, true))
+                {
+                    if (sk != null)
+                    {
+                        sk.SetValue("Start", disableMode ? 4 : 3, Microsoft.Win32.RegistryValueKind.DWord);
+                        detailMsg = string.Format("Đã cập nhật Registry cho Service/Driver \"{0}\" sang chế độ {1}.",
+                            resolvedServiceName, disableMode ? "Disabled (Tắt hẳn)" : "Manual (Chỉ chạy khi cần)");
+                        return true;
+                    }
+                }
+            }
+            catch { }
+
+            detailMsg = "Không thể chỉnh Service \"" + resolvedServiceName + "\" (cần quyền Administrator). Chi tiết: " + (scOut ?? "").Trim();
+            return false;
         }
 
         private static string ExtractField(string text, string pattern)

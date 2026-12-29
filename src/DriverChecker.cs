@@ -7546,7 +7546,11 @@ namespace DriverChecker
             txtSelectedErrorFix.Text = string.Format(
                 "[{0}] {1} | Mã lỗi: {2}\r\nNguyên nhân: {3}\r\nCách khắc phục:\r\n{4}",
                 it.SourceKind, it.AppOrSource, it.ErrorCodeDisplay, it.CauseOrModule, it.FixSteps.Replace("\n", "\r\n"));
-            if (btnQuickFixError != null) btnQuickFixError.Enabled = (it.QuickFixAction != "NONE");
+            if (btnQuickFixError != null)
+            {
+                btnQuickFixError.Enabled = (it.QuickFixAction != "NONE");
+                btnQuickFixError.Text = (it.QuickFixAction == "FIX_SERVICE") ? "🔧 Tắt/Manual Service" : "🔧 Fix nhanh gợi ý";
+            }
         }
 
         private async Task TestExeAndCaptureExitCodeAsync()
@@ -7653,6 +7657,30 @@ namespace DriverChecker
             {
                 SwitchPage(2);
                 MessageBox.Show("Đã chuyển sang tab Gỡ app & Diệt rác để bạn gỡ sạch ứng dụng bị lỗi và dọn tàn dư.", "Gợi ý Fix nhanh");
+            }
+            else if (it.QuickFixAction == "FIX_SERVICE")
+            {
+                DialogResult dr = MessageBox.Show(
+                    string.Format("Xử lý Service/Driver đang báo lỗi: {0}\n\n" +
+                                  "- Chọn 'Yes': Chuyển sang MANUAL (Khuyên dùng — hết lỗi lúc khởi động nhưng phần mềm vẫn tự gọi được khi cần).\n" +
+                                  "- Chọn 'No': TẮT HẲN (Disabled — phù hợp với service rác / updater cũ / driver lỗi).\n" +
+                                  "- Chọn 'Cancel': Hủy thao tác.", it.AppOrSource),
+                    "Fix nhanh Service lỗi (1-Click)", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+
+                if (dr == DialogResult.Cancel) return;
+                bool disableMode = (dr == DialogResult.No);
+
+                string resolvedSvc, detailMsg;
+                bool ok = ErrorDiagnosticAnalyzer.ResolveAndConfigureService(it.AppOrSource, disableMode, out resolvedSvc, out detailMsg);
+                if (ok)
+                {
+                    Logger.Log("[QuickFix] " + detailMsg);
+                    AuditLogs.Add(new AuditLogItem("Fix Service lỗi", string.IsNullOrEmpty(resolvedSvc) ? it.AppOrSource : resolvedSvc,
+                        disableMode ? "Disabled" : "Manual", "Thành công", detailMsg));
+                    RefreshAuditTrail();
+                }
+                MessageBox.Show(detailMsg, ok ? "Đã xử lý xong" : "Không thể xử lý",
+                    MessageBoxButtons.OK, ok ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
             }
             else if (it.QuickFixAction == "DRIVER_UPDATE")
             {
@@ -8032,12 +8060,20 @@ namespace DriverChecker
                 sb.AppendLine("<table><thead><tr><th>Thời gian</th><th>Nguồn / Ứng dụng</th><th>Mã lỗi</th><th>Nguyên nhân &amp; Cách khắc phục</th></tr></thead><tbody>");
                 if (appErrorDiagList.Count > 0)
                 {
-                    foreach (var er in appErrorDiagList.Take(20))
+                    var groupedErrors = appErrorDiagList
+                        .GroupBy(e => (e.SourceKind ?? "") + "|" + (e.AppOrSource ?? "") + "|" + (e.ErrorCodeDisplay ?? ""))
+                        .Take(20);
+                    foreach (var grp in groupedErrors)
                     {
+                        var er = grp.First();
+                        int cnt = grp.Count();
+                        string appLabel = cnt > 1
+                            ? string.Format("{0} (×{1} lần)", er.AppOrSource, cnt)
+                            : er.AppOrSource;
                         sb.AppendLine(string.Format("<tr><td>{0}</td><td>[{1}] {2}</td><td class=\"warn\">{3}</td><td>{4}<br><i>Fix: {5}</i></td></tr>",
                             System.Net.WebUtility.HtmlEncode(er.TimeText),
                             System.Net.WebUtility.HtmlEncode(er.SourceKind),
-                            System.Net.WebUtility.HtmlEncode(er.AppOrSource),
+                            System.Net.WebUtility.HtmlEncode(appLabel),
                             System.Net.WebUtility.HtmlEncode(er.ErrorCodeDisplay),
                             System.Net.WebUtility.HtmlEncode(er.CauseOrModule),
                             System.Net.WebUtility.HtmlEncode(er.FixSteps)));
